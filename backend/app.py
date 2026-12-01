@@ -21,14 +21,14 @@ from flask_cors import CORS
 import mysql.connector
 from mysql.connector import Error
 
-# ------------------------- CONFIG (edit if needed) -------------------------
+# ------------------------- CONFIG (edit or set env vars) -------------------------
 DB_CONFIG = {
-    "host": "localhost",
-    "port": 3306,
-    "user": "root",        # XAMPP / WAMP default
-    "password": "",        # XAMPP default is empty
+    "host": os.environ.get("DB_HOST", "localhost"),
+    "port": int(os.environ.get("DB_PORT", "3306")),
+    "user": os.environ.get("DB_USER", "root"),        # XAMPP / WAMP default
+    "password": os.environ.get("DB_PASSWORD", ""),    # XAMPP default is empty
 }
-DB_NAME = "yen_neethi"
+DB_NAME = os.environ.get("DB_NAME", "yen_neethi")
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads")
 CORE_NEED = 4              # events needed from core track for Overall title
 GENERAL_NEED = 3           # general events needed for Overall title
@@ -125,6 +125,22 @@ def fail(msg, code=400):
 @app.route("/")
 def home():
     return "YEN NEETHI backend is running."
+
+
+@app.route("/api/health", methods=["GET"])
+def health():
+    conn = None
+    try:
+        conn = get_conn()
+        cur = conn.cursor()
+        cur.execute("SELECT 1")
+        cur.fetchone()
+        return jsonify({"ok": True, "service": "yen-neethi-backend"})
+    except Error as err:
+        return fail("DB health check failed: " + str(err), 500)
+    finally:
+        if conn and conn.is_connected():
+            conn.close()
 
 
 @app.route("/api/register", methods=["POST"])
