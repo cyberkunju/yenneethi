@@ -1,0 +1,135 @@
+{
+  "tool": "optimize-asset",
+  "input": "D:\\dshcreative\\assets\\raw\\combat_norm\\heli.glb",
+  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\heli.glb",
+  "mode": "webp",
+  "startedAt": "2026-12-01T20:37:34.980Z",
+  "before": {
+    "file": "D:\\dshcreative\\assets\\raw\\combat_norm\\heli.glb",
+    "bytes": 2259648,
+    "mb": 2.15,
+    "triangles": 5662,
+    "vertices": 7159,
+    "drawCalls": 11,
+    "meshes": 11,
+    "nodes": 11,
+    "scenes": 1,
+    "materials": [
+      {
+        "name": "NCPD_BlueBeacon",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "NCPD_RedBeacon",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "NCPD_DarkMetal",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "AW101-AW101_sha",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "AW101-AW101_windows_sha",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "NCPD_Searchlight",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      }
+    ],
+    "textures": [
+      {
+        "name": "AW101-AW101_sha_baseColor",
+        "width": 2048,
+        "height": 2048,
+        "mime": "image/png",
+        "bytes": 1984828
+      }
+    ],
+    "animations": [],
+    "skins": 0,
+    "extensionsUsed": [
+      "KHR_materials_clearcoat",
+      "KHR_materials_emissive_strength"
+    ]
+  },
+  "after": {
+    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\heli.glb",
+    "bytes": 173368,
+    "mb": 0.17,
+    "triangles": 5128,
+    "vertices": 6841,
+    "drawCalls": 6,
+    "meshes": 6,
+    "nodes": 6,
+    "scenes": 1,
+    "materials": [
+      {
+        "name": "NCPD_BlueBeacon",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "NCPD_RedBeacon",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "NCPD_DarkMetal",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "AW101-AW101_sha",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "AW101-AW101_windows_sha",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "NCPD_Searchlight",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      }
+    ],
+    "textures": [
+      {
+        "name": "AW101-AW101_sha_baseColor",
+        "width": 2048,
+        "height": 2048,
+        "mime": "image/webp",
+        "bytes": 135332
+      }
+    ],
+    "animations": [],
+    "skins": 0,
+    "extensionsUsed": [
+      "EXT_texture_webp",
+      "KHR_draco_mesh_compression",
+      "KHR_materials_clearcoat",
+      "KHR_materials_emissive_strength"
+    ]
+  },
+  "cliOutput": "> dedup\r\n√ dedup                5ms\r\n> instance\r\n√ instance             1ms\r\n> palette\r\n√ palette              1ms\r\n> flatten\r\n√ flatten              1ms\r\n> join\r\n√ join                 22ms\r\n> weld\r\n√ weld                 11ms\r\n> simplify\r\n√ simplify             16ms\r\n> resample\r\n√ resample             0ms\r\n> prune\r\n√ prune                63ms\r\n> sparse\r\n√ sparse               4ms\r\n> textureCompress\r\n√ textureCompress      256ms\r\n> draco\r\n√ draco                16ms\r\n\ninfo: heli.glb (2.26 MB) → heli.glb (173.37 KB)",
+  "gates": {
+    "fileSize": true,
+    "textures": true,
+    "triangles": true,
+    "drawCalls": true
+  },
+  "pass": true,
+  "savedPct": 92.3,
+  "gateIssues": []
+}

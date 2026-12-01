@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YEN NEETHI 2K2VI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css">
+<script>
+  // When loading.html opens this page behind the doors it adds #hold: animations wait until the doors move.
+  if (location.hash === "#hold") document.documentElement.classList.add("hold");
+  addEventListener("message", e => { if (e.data === "play" && e.source === parent) document.documentElement.classList.remove("hold"); });
+</script>
+
+</head>
+<body data-page="home">
+  <div class="bgwrap" id="bgwrap"><div class="bg"></div></div>
+  <div class="fx grade"></div>
+  <div class="fx light" id="light"></div>
+  <canvas class="fx" id="field"></canvas>
+  <canvas class="fx" id="decals"></canvas>
+
+  <main class="stage" id="stage">
+    <div class="hero-logos">
+      <img class="yenepoya-logo" src="/assets/images/yenepoya-logo.svg" alt="Yenepoya">
+      <div class="logo" id="logo">
+        <img class="main" src="/assets/images/yn-logo.png" alt="YEN NEETHI 2K2VI"
+             onerror="this.outerHTML='<div class=&quot;fallback&quot;>YEN NEETHI 2K2<span class=&quot;year-suffix&quot;>VI</span></div>'">
+        <img class="glint" src="/assets/images/yn-logo.png" alt="" aria-hidden="true" onerror="this.remove()">
+      </div>
+
+      <div class="slogan" id="slogan">
+        <span class="slogan-name">BIZ BYTE</span>
+        <span class="slogan-line">WHERE BUSINESS MEETS TECHNOLOGY</span>
+      </div>
+
+      <div class="event-date" aria-label="Event date: 15 December 2026">
+        <span class="ed-day">15</span>
+        <span class="ed-mid"><b>DECEMBER</b><i>2026</i></span>
+      </div>
+    </div>
+    <a id="playground" href="game.html" aria-label="Play in the playground"><span class="pg-play">▶</span><span>PLAYGROUND</span></a>
+  </main>
+
+  <div class="fx flare" id="flare"><i class="f-core"></i><i class="f-streak"></i><i class="f-g1"></i><i class="f-g2"></i><i class="f-g3"></i></div>
+  <div class="fx siren" id="siren"></div>
+  <div class="fx" id="flash"></div>
+  <div class="fx vig"></div>
+  <div class="fx grain" id="grain"></div>
+  <div id="hud" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+  <div id="hint">Move &nbsp;·&nbsp; Click to fire &nbsp;·&nbsp; Hold for rapid fire</div>
+  <div id="xh" aria-hidden="true"><span class="t" style="--r:0deg"></span><span class="t" style="--r:90deg"></span><span class="t" style="--r:180deg"></span><span class="t" style="--r:270deg"></span></div>
+
+  <i id="prog" aria-hidden="true"></i>
+  <div class="hero-space" aria-hidden="true"></div>
+
+  <!-- ===================== NATIONAL LEVEL TEXT + COUNTDOWN ===================== -->
+  <section class="intro" id="intro">
+    <div class="wrap">
+      <div class="rv">
+        <div class="intro-tag">NATIONAL LEVEL</div>
+        <h2><span>INTER-COLLEGIATE</span> <b>FEST</b></h2>
+      </div>
+
+      <div class="rv" style="--d:.15s">
+        <p class="count-label">THE COUNTDOWN BEGINS</p>
+        <div class="countdown" id="countdown" role="timer" aria-live="off" aria-label="Countdown to 15 December 2026">
+          <div class="cd"><b id="cdD">00</b><small>DAYS</small></div>
+          <div class="cd"><b id="cdH">00</b><small>HOURS</small></div>
+          <div class="cd"><b id="cdM">00</b><small>MINUTES</small></div>
+          <div class="cd"><b id="cdS">00</b><small>SECONDS</small></div>
+        </div>
+        <div class="count-live">THE FEST IS LIVE</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="about" id="about">
+    <div class="about-year" aria-hidden="true">2K2<span class="year-suffix">VI</span></div>
+    <div class="wrap">
+      <header class="about-head rv">
+        <h2><span>ABOUT</span> <b>THE FEST</b></h2>
+      </header>
+
+      <div class="cards c3">
+        <div class="rv" style="--d:.05s">
+          <article class="card">
+            <span class="no">01</span>
+            <div class="tag">THE CAMPUS</div>
+            <h3>YENEPOYA</h3>
+            <div class="bar"></div>
+            <p>Yenepoya (Deemed to be University) is a multidisciplinary institution rooted in Mangaluru, on the coast of Karnataka. It brings health sciences, law, management, science and the arts together as one campus family, built on the belief that education should serve the community. Students here are shaped for careers, and for character too.</p>
+          </article>
+        </div>
+
+        <div class="rv" style="--d:.2s">
+          <article class="card">
+            <span class="no">02</span>
+            <div class="tag">THE FEST</div>
+            <h3>YEN NEETHI 2K2<span class="year-suffix">VI</span></h3>
+            <div class="bar"></div>
+            <p>YEN NEETHI 2K2<span class="year-suffix">VI</span> is where the campus turns the volume up. Part festival, part showdown, it gathers students for competitions, performances and nights worth remembering: bold, loud and unapologetically young. Born from the Yenepoya spirit, the name carries a promise: play fair, give everything, and leave your mark.</p>
+          </article>
+        </div>
+
+        <div class="rv" style="--d:.35s">
+          <article class="card">
+            <span class="no">03</span>
+            <div class="tag">THE STAGE</div>
+            <h3>YIASCM · KULUR</h3>
+            <div class="bar"></div>
+            <p>The Yenepoya Institute of Arts, Science, Commerce &amp; Management at Kulur, Mangaluru hosts the fest. One stage, three tracks — Management, Technical and General — with sixteen events, one champion title, and a crowd that never sits still.</p>
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="ticker" aria-hidden="true">
+      <div class="track"><span>YEN NEETHI 2K2<span class="year-suffix">VI</span></span><span>★</span><span class="tick-ev">BIZ BYTE</span><span>★</span><span class="tick-th">WHERE BUSINESS MEETS TECHNOLOGY</span><span>★</span></div>
+    </div>
+  </section>
+
+  <!-- ===================== RULES & REGULATIONS ===================== -->
+  <section class="sec bg-a" id="rules" data-ghost="RULES">
+    <div class="wrap">
+      <header class="about-head rv">
+        <h2><span>RULES &amp;</span> <b>REGULATIONS</b></h2>
+      </header>
+
+      <ol class="rules">
+        <li class="rv" style="--d:.05s"><div class="rule"><span class="n">01</span><div><h4>CARRY YOUR ID</h4><p>Every participant must carry a valid college ID card and the registration confirmation at all times on campus.</p></div></div></li>
+        <li class="rv" style="--d:.12s"><div class="rule"><span class="n">02</span><div><h4>REGISTER FIRST</h4><p>Registration is compulsory for every event. Entries are accepted only until the announced deadline.</p></div></div></li>
+        <li class="rv" style="--d:.05s"><div class="rule"><span class="n">03</span><div><h4>BE ON TIME</h4><p>Report to the event venue at least 30 minutes early. Late teams may be disqualified without notice.</p></div></div></li>
+        <li class="rv" style="--d:.12s"><div class="rule"><span class="n">04</span><div><h4>JUDGES DECIDE</h4><p>The decision of the judges and the organising committee is final and binding on all participants.</p></div></div></li>
+        <li class="rv" style="--d:.05s"><div class="rule"><span class="n">05</span><div><h4>ORIGINAL WORK ONLY</h4><p>Copied, plagiarised or pre-made work in events that ask for original entries leads to immediate disqualification.</p></div></div></li>
+        <li class="rv" style="--d:.12s"><div class="rule"><span class="n">06</span><div><h4>RESPECT THE CLOCK</h4><p>Every event has a time limit. Going over it will cost marks, and the stage may be cut off.</p></div></div></li>
+        <li class="rv" style="--d:.05s"><div class="rule"><span class="n">07</span><div><h4>KEEP IT CLEAN</h4><p>Alcohol, tobacco, drugs and weapons are strictly banned on campus during the fest.</p></div></div></li>
+        <li class="rv" style="--d:.12s"><div class="rule"><span class="n">08</span><div><h4>RESPECT EVERYONE</h4><p>Ragging, harassment, abusive language or discrimination of any kind means removal from the fest and disciplinary action.</p></div></div></li>
+        <li class="rv" style="--d:.05s"><div class="rule"><span class="n">09</span><div><h4>PROTECT THE CAMPUS</h4><p>Damage to college property will be charged to the person or team responsible.</p></div></div></li>
+        <li class="rv" style="--d:.12s"><div class="rule"><span class="n">10</span><div><h4>RULES CAN CHANGE</h4><p>The organising committee may change rules or schedules when needed. Updates are shared on the official channels.</p></div></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ===================== EVENTS ===================== -->
+  <section class="sec bg-b l" id="events" data-ghost="EVENTS">
+    <div class="wrap">
+      <div class="rv">
+        <div class="explore-card">
+          <span class="explore-top"><span>YEN NEETHI 2K2VI · THE LINEUP</span><span>16 EVENTS · 3 TRACKS</span></span>
+          <h2>EXPLORE EVENTS</h2>
+          <p>MANAGEMENT · TECHNICAL · GENERAL — pick your arena and view full details of every event.</p>
+          <span class="explore-modes">
+            <a class="reg" href="events.html">2D · BROWSE EVENTS
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#1b0f2e"/><path d="M8 12h8m-3-3.5L16.5 12 13 15.5" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
+            <a class="reg drive" href="3d-event.html">3D · DRIVE THROUGH EVENTS</a>
+          </span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SPONSORS ===================== -->
+  <section class="sec bg-a" id="sponsors" data-ghost="SPONSORS">
+    <div class="wrap">
+      <header class="about-head rv">
+        <h2><span>OUR</span> <b>SPONSORS</b></h2>
+      </header>
+
+      <!-- To add a logo, replace <span>YOUR LOGO</span> with <img src="images/sponsors/name.png" alt="Sponsor name"> -->
+      <div class="tier rv">TITLE SPONSOR</div>
+      <div class="slots t1 rv"><div class="slot"><span>YOUR LOGO</span></div></div>
+
+      <div class="tier rv">CO-SPONSORS</div>
+      <div class="slots t3 rv">
+        <div class="slot"><span>YOUR LOGO</span></div>
+        <div class="slot"><span>YOUR LOGO</span></div>
+        <div class="slot"><span>YOUR LOGO</span></div>
+      </div>
+
+      <div class="tier rv">ASSOCIATE PARTNERS</div>
+      <div class="slots t4 rv">
+        <div class="slot"><span>YOUR LOGO</span></div>
+        <div class="slot"><span>YOUR LOGO</span></div>
+        <div class="slot"><span>YOUR LOGO</span></div>
+        <div class="slot"><span>YOUR LOGO</span></div>
+      </div>
+
+      <p class="sponsor-cta rv">Want your brand on this stage? Write to us at <a href="mailto:yenneethi2k2@example.com">yenneethi2k2@example.com</a>.</p>
+    </div>
+  </section>
+
+  <!-- ===================== CONTACT ===================== -->
+  <section class="sec bg-b l" id="contact" data-ghost="CONTACT">
+    <div class="wrap">
+      <header class="about-head rv">
+        <h2><span>GET IN</span> <b>TOUCH</b></h2>
+      </header>
+
+      <div class="cards">
+        <div class="rv" style="--d:.05s"><article class="card sm"><span class="no">01</span><div class="tag">OVERALL COORDINATOR</div><h3>YOUR NAME</h3><div class="bar"></div><p>General questions, schedules and anything you cannot find on this page.</p><div class="meta"><a href="tel:+910000000000">+91 00000 00000</a></div></article></div>
+        <div class="rv" style="--d:.15s"><article class="card sm"><span class="no">02</span><div class="tag">REGISTRATIONS</div><h3>YOUR NAME</h3><div class="bar"></div><p>Event sign-ups, team changes and registration problems.</p><div class="meta"><a href="tel:+910000000000">+91 00000 00000</a></div></article></div>
+        <div class="rv" style="--d:.05s"><article class="card sm"><span class="no">03</span><div class="tag">SPONSORSHIP</div><h3>YOUR NAME</h3><div class="bar"></div><p>Partnerships, stalls and brand tie-ups with the fest.</p><div class="meta"><a href="tel:+910000000000">+91 00000 00000</a></div></article></div>
+        <div class="rv" style="--d:.15s"><article class="card sm"><span class="no">04</span><div class="tag">HELP DESK</div><h3>YOUR NAME</h3><div class="bar"></div><p>On-campus help, directions and lost-and-found during the fest.</p><div class="meta"><a href="tel:+910000000000">+91 00000 00000</a></div></article></div>
+      </div>
+
+      <a class="mail rv" href="mailto:yenneethi2k2@example.com">yenneethi2k2@example.com</a>
+    </div>
+  </section>
+
+  <!-- ===================== VENUE ===================== -->
+  <section class="sec bg-a" id="venue" data-ghost="VENUE">
+    <div class="wrap">
+      <header class="about-head rv">
+        <h2><span>THE</span> <b>VENUE</b></h2>
+      </header>
+
+      <div class="venue">
+        <dl class="info rv" style="--d:.05s">
+          <div><dt>PLACE</dt><dd>The Yenepoya Institute of Arts, Science, Commerce &amp; Management (YIASCM), Kulur</dd></div>
+          <div><dt>ADDRESS</dt><dd>Kulur, Mangaluru, Karnataka</dd></div>
+          <div><dt>DATES</dt><dd>To be announced</dd></div>
+          <div><dt>TIMINGS</dt><dd>9:00 AM onwards</dd></div>
+        </dl>
+
+        <div class="mapbox rv" style="--d:.2s">
+          <iframe title="The Yenepoya Institute of Arts, Science, Commerce and Management on Google Maps" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen
+            src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d4815.449436991266!2d74.82611397587891!3d12.91946691601778!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3ba3515fba957beb%3A0xc746ba315d97924e!2sThe%20Yenepoya%20Institute%20of%20Arts%2C%20Science%2C%20Commerce%20%26%20Management.Yiascm%20Kulur!5e1!3m2!1sen!2sin!4v1795953792429!5m2!1sen!2sin"></iframe>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script src="js/site-audio.js"></script>
+  <script src="js/nav.js" defer></script>
+  <script src="js/footer.js" defer></script>
+<script>
+  // Double-click in the hero area to replay the logo reveal
+  document.addEventListener("dblclick", e => {
+    if (scrollY > innerHeight * 0.7) return;
+    if (e.target.closest("a,button")) return;
+    const logo = document.getElementById("logo"), clone = logo.cloneNode(true);
+    logo.replaceWith(clone); clone.id = "logo";
+  });
+
+  // ================= living screen (bullets work on the WHOLE site) =================
+  (() => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const root = document.documentElement, $ = id => document.getElementById(id);
+    root.classList.add("live");
+    const field = $("field"), ctx = field.getContext("2d"), decal = $("decals"), dctx = decal.getContext("2d");
+    const light = $("light"), bgwrap = $("bgwrap"), xh = $("xh"), hud = $("hud"), siren = $("siren"), flash = $("flash"), hint = $("hint"), flare = $("flare"), grain = $("grain");
+    const [fCore, fStreak, fg1, fg2, fg3] = flare.children, stars = [...hud.children];
+    const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), rnd = (a, b) => a + Math.random() * (b - a);
+    const BASE = [176, 160, 232], PINK = [255, 92, 170], PEACH = [255, 204, 142];
+    const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    // things a click should NOT shoot (so links, buttons and forms still work normally)
+    const NOFIRE = "a,button,input,textarea,select,label,iframe,.yenepoya-logo";
+    // things that jolt when hit by a bullet
+    const HITS = ".card,.rule,.slot,.cd,.mapbox,.info > div,.intro-tag,.about-head h2,.evx-detail h3,.evx-top h2,.mail,.ticker,.tier,.event-date,.sponsor-cta,.slogan";
+
+    let W = 0, H = 0, dots = [];
+    function build() {
+      const dpr = Math.min(devicePixelRatio || 1, 1.25); W = innerWidth; H = innerHeight;
+      for (const c of [field, decal]) { c.width = W * dpr; c.height = H * dpr; c.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0); }
+      const gap = W < 700 ? 26 : 34, cols = Math.ceil(W / gap) + 1, rows = Math.ceil(H / gap) + 1;
+      const ox = (W - (cols - 1) * gap) / 2, oy = (H - (rows - 1) * gap) / 2; dots = [];
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) dots.push({ hx: ox + c * gap, hy: oy + r * gap, x: 0, y: 0, vx: 0, vy: 0 });
+    }
+    build(); addEventListener("resize", build);
+
+    // film grain: one noise tile, jittered 10x a second
+    (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), im = g.createImageData(128, 128);
+      for (let i = 0; i < im.data.length; i += 4) { im.data[i] = im.data[i+1] = im.data[i+2] = Math.random() * 255; im.data[i+3] = 255; }
+      g.putImageData(im, 0, 0); grain.style.backgroundImage = `url(${c.toDataURL()})`; })();
+
+    // ---------- sound (the sound button in the nav bar sends "yn-sound") ----------
+    let soundOn = localStorage.getItem("yn-sound-enabled") !== "false", AC = null, noiseBuf, lastSnd = 0;
+    function initAudio(resume = false) {
+      if (!AC) {
+        AC = new (window.AudioContext || window.webkitAudioContext)();
+        noiseBuf = AC.createBuffer(1, AC.sampleRate * .3, AC.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+      }
+      if (resume && AC.state === "suspended") AC.resume().catch(() => {});
+    }
+    addEventListener("yn-sound", e => {
+      soundOn = !!e.detail.on;
+      if (soundOn && e.detail.userInitiated) initAudio(true);
+    });
+    if (soundOn) initAudio(true);
+    addEventListener("pointerdown", () => { if (soundOn) initAudio(true); }, { passive: true });
+    function bang() {
+      if (!soundOn || !AC) return; const n = AC.currentTime; if (n - lastSnd < .05) return; lastSnd = n;
+      const s = AC.createBufferSource(); s.buffer = noiseBuf; s.playbackRate.value = rnd(.8, 1.3);
+      const f = AC.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 2400; const g = AC.createGain(); g.gain.value = .3;
+      s.connect(f); f.connect(g); g.connect(AC.destination); s.start(n);
+      const o = AC.createOscillator(), og = AC.createGain(); o.frequency.setValueAtTime(150, n); o.frequency.exponentialRampToValueAtTime(40, n + .1);
+      og.gain.setValueAtTime(.45, n); og.gain.exponentialRampToValueAtTime(.001, n + .12); o.connect(og); og.connect(AC.destination); o.start(n); o.stop(n + .13);
+    }
+
+    // ---------- bullet cracks: stored in PAGE coordinates so they stay on the page while you scroll ----------
+    const holes = [], sparks = [], rings = [];
+    function addHole(x, y) {
+      const cr = [], n = 7 + (Math.random() * 6 | 0);
+      for (let i = 0; i < n; i++) { const a = i / n * 6.283 + rnd(-.3, .3), len = rnd(18, 95), seg = 3 + (Math.random() * 3 | 0), pts = []; let px = 0, py = 0;
+        for (let s = 0; s < seg; s++) { px += Math.cos(a + rnd(-.35, .35)) * len / seg; py += Math.sin(a + rnd(-.35, .35)) * len / seg; pts.push([px, py]); } cr.push(pts); }
+      holes.push({ x, y: y + scrollY, t: performance.now() / 1000, cr }); if (holes.length > 60) holes.shift();
+    }
+    function spawnSparks(x, y) {
+      for (let i = 0; i < 16; i++) { const a = rnd(0, 6.283), v = rnd(120, 520);
+        sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 80, l: 0, m: rnd(.35, .8), s: rnd(1.2, 3), g: 900, c: Math.random() < .5 ? "255,196,138" : "255,79,163" }); }
+      rings.push({ x, y, t: performance.now() / 1000 });
+    }
+    function drawFx(now, dt) {
+      dctx.clearRect(0, 0, W, H);
+      // bullet holes (page-anchored)
+      dctx.save(); dctx.translate(0, -scrollY);
+      for (let i = holes.length - 1; i >= 0; i--) {
+        const h = holes[i], age = now - h.t; if (age > 11) { holes.splice(i, 1); continue; }
+        if (h.y - scrollY < -140 || h.y - scrollY > H + 140) continue;
+        const al = age < 8 ? 1 : 1 - (age - 8) / 3, s = Math.min(1, age * 14);
+        for (const [w, a, col] of [[3.5, .14, "255,79,163"], [1, .55, "255,255,255"]]) {
+          dctx.lineWidth = w; dctx.strokeStyle = `rgba(${col},${(a * al).toFixed(3)})`; dctx.beginPath();
+          for (const pts of h.cr) { dctx.moveTo(h.x, h.y); for (const [px, py] of pts) dctx.lineTo(h.x + px * s, h.y + py * s); } dctx.stroke();
+        }
+        dctx.beginPath(); dctx.arc(h.x, h.y, 3.2, 0, 6.2832); dctx.fillStyle = `rgba(20,10,40,${(.9 * al).toFixed(3)})`; dctx.fill();
+        dctx.strokeStyle = `rgba(255,255,255,${(.7 * al).toFixed(3)})`; dctx.lineWidth = 1; dctx.stroke();
+      }
+      dctx.restore();
+      // shock rings (viewport)
+      for (let i = rings.length - 1; i >= 0; i--) {
+        const r = rings[i], age = now - r.t; if (age > .6) { rings.splice(i, 1); continue; }
+        const q = age / .6; dctx.beginPath(); dctx.arc(r.x, r.y, 8 + q * 90, 0, 6.2832);
+        dctx.lineWidth = 3 * (1 - q) + .5; dctx.strokeStyle = `rgba(255,170,210,${(.7 * (1 - q)).toFixed(3)})`; dctx.stroke();
+      }
+      // sparks + cursor trail
+      dctx.globalCompositeOperation = "lighter";
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const p = sparks[i]; p.l += dt; if (p.l > p.m) { sparks.splice(i, 1); continue; }
+        p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .985;
+        const q = 1 - p.l / p.m; dctx.beginPath(); dctx.arc(p.x, p.y, p.s * q + .3, 0, 6.2832);
+        dctx.fillStyle = `rgba(${p.c},${(q * .9).toFixed(3)})`; dctx.fill();
+      }
+      dctx.globalCompositeOperation = "source-over";
+    }
+
+    // ---------- shot jolt on whatever was hit ----------
+    const heroReplayTimers = new WeakMap();
+    function replayHero(el) {
+      el.style.visibility = "hidden";
+      clearTimeout(heroReplayTimers.get(el));
+      heroReplayTimers.set(el, setTimeout(() => {
+        el.style.visibility = ""; heroReplayTimers.delete(el);
+      }, 2000));
+    }
+
+    function jolt(x, y) {
+      const el = document.elementFromPoint(x, y), t = el && el.closest ? el.closest(HITS) : null; if (!t) return;
+      t.style.setProperty("--jx", rnd(-7, 7).toFixed(1) + "px"); t.style.setProperty("--jy", rnd(-6, 6).toFixed(1) + "px");
+      t.classList.remove("hit"); void t.offsetWidth; t.classList.add("hit");
+      if (t.matches(".slogan,.event-date")) replayHero(t);
+    }
+
+    // ---------- input ----------
+    const mouse = { x: innerWidth / 2, y: innerHeight / 2, last: -1e9 }, sm = { x: mouse.x, y: mouse.y };
+    const L = { rx: 0, ry: 0, tx: 0, ty: 0, sc: 1, gl: 0 };
+    let waves = [], kick = 0, cpS = 0, tPlay = null, prev = performance.now() / 1000;
+    let heat = 0, shake = 0, shotFlash = 0, fireTimer = 0, hintGone = false, hoverUI = false, xhRot = 0, lastN = -1, lastTrail = { x: 0, y: 0 };
+
+    function shoot(x, y) {
+      x += rnd(-5, 5); y += rnd(-5, 5);
+      addHole(x, y); spawnSparks(x, y); jolt(x, y); waves.push({ x, y, t: performance.now() / 1000 });
+      kick = 1; heat = Math.min(5, heat + .55); shake = Math.min(shake + 7, 14); shotFlash = 1; bang();
+      if (!hintGone) { hintGone = true; hint.style.opacity = 0; }
+    }
+    addEventListener("pointermove", e => {
+      mouse.x = e.clientX; mouse.y = e.clientY; mouse.last = performance.now();
+      hoverUI = !!(e.target.closest && e.target.closest(NOFIRE));
+      // spark trail behind the cursor
+      if (Math.hypot(e.clientX - lastTrail.x, e.clientY - lastTrail.y) > 14) {
+        lastTrail = { x: e.clientX, y: e.clientY };
+        if (sparks.length < 160) sparks.push({ x: e.clientX, y: e.clientY, vx: rnd(-30, 30), vy: rnd(-30, 30), l: 0, m: rnd(.3, .55), s: rnd(1, 2), g: 0, c: Math.random() < .5 ? "255,79,163" : "190,170,255" });
+      }
+      // section spotlight + per-element glow position
+      const sec = e.target.closest && e.target.closest("section");
+      if (sec) { const r = sec.getBoundingClientRect(), sp = sec.querySelector(":scope > .spot");
+        if (sp) { sp.style.setProperty("--sx", (e.clientX - r.left) + "px"); sp.style.setProperty("--sy", (e.clientY - r.top) + "px"); } }
+      const g = e.target.closest && e.target.closest(".slot,.rule,.cd");
+      if (g) { const r = g.getBoundingClientRect(); g.style.setProperty("--mx", ((e.clientX - r.left) / r.width * 100).toFixed(1) + "%"); g.style.setProperty("--my", ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%"); }
+    });
+    addEventListener("pointerdown", e => {
+      if (e.button > 0) return;
+      if (e.target.closest && e.target.closest(NOFIRE)) return;
+      mouse.x = e.clientX; mouse.y = e.clientY; mouse.last = performance.now(); shoot(mouse.x, mouse.y);
+      clearInterval(fireTimer); fireTimer = setInterval(() => shoot(mouse.x, mouse.y), 115);        // hold = rapid fire
+    });
+    for (const ev of ["pointerup", "pointercancel", "blur"]) addEventListener(ev, () => clearInterval(fireTimer));
+    root.addEventListener("mouseleave", () => { mouse.last = -1e9; });
+
+    // ---------- main loop ----------
+    function frame() {
+      if (root.classList.contains("hold") || document.hidden) { prev = performance.now() / 1000; requestAnimationFrame(frame); return; }   // idle while preloaded behind the loader / tab hidden
+      const now = performance.now() / 1000, dt = Math.min(.033, now - prev); prev = now;
+      if (!root.classList.contains("hold") && tPlay === null) tPlay = now;
+      const a0 = tPlay === null ? 0 : clamp((now - tPlay - .8) / 1.6), appear = a0 * a0 * (3 - 2 * a0);
+      if (appear > 0 && !hintGone) hint.style.opacity = scrollY > H * .4 ? 0 : 1;
+
+      const live = performance.now() - mouse.last < 2500;          // otherwise a slow "ghost" cursor wanders
+      const tx = live ? mouse.x : W / 2 + Math.sin(now * .5) * W * .32, ty = live ? mouse.y : H / 2 + Math.sin(now * .73 + 1) * H * .28;
+      const strength = live ? 1 : .55, k = 1 - Math.exp(-dt * 9), px = sm.x, py = sm.y;
+      sm.x += (tx - sm.x) * k; sm.y += (ty - sm.y) * k;
+      const boost = .6 + clamp(Math.hypot(sm.x - px, sm.y - py) / Math.max(dt, .001) / 1500) * 1.2;
+
+      const lg = $("logo"), rc = lg.getBoundingClientRect();
+      const lx = rc.left + rc.width / 2, ly = rc.top + rc.height / 2, hw = rc.width / 2, hh = rc.height / 2;
+      cpS += (clamp(1 - Math.hypot(Math.max(Math.abs(sm.x - lx) - hw, 0), Math.max(Math.abs(sm.y - ly) - hh, 0)) / 320) - cpS) * (1 - Math.exp(-dt * 6));
+
+      shake *= Math.exp(-dt * 9); shotFlash *= Math.exp(-dt * 14); kick *= Math.exp(-dt * 5);
+      const sx = (Math.random() - .5) * shake, sy = (Math.random() - .5) * shake;
+
+      // logo: magnetic pull, 3D tilt, light that slides across its surface
+      const nx = clamp((sm.x / W - .5) * 2, -1, 1), ny = clamp((sm.y / H - .5) * 2, -1, 1), kl = 1 - Math.exp(-dt * 7);
+      L.ry += (nx * 11 * strength - L.ry) * kl; L.rx += (-ny * 8 * strength - L.rx) * kl;
+      L.tx += (clamp((sm.x - lx) * .06, -18, 18) * (.3 + .7 * cpS) * strength - L.tx) * kl;
+      L.ty += (clamp((sm.y - ly) * .06, -14, 14) * (.3 + .7 * cpS) * strength - L.ty) * kl;
+      L.sc += (1 + .045 * cpS + kick * .05 - L.sc) * kl; L.gl += (cpS - L.gl) * kl;
+      lg.style.transform = `perspective(900px) translate3d(${(L.tx + sx * .6).toFixed(2)}px,${(L.ty + sy * .6).toFixed(2)}px,0) rotateX(${L.rx.toFixed(2)}deg) rotateY(${L.ry.toFixed(2)}deg) scale(${L.sc.toFixed(4)})`;
+      lg.style.filter = `drop-shadow(${(-nx * 16).toFixed(1)}px ${(-ny * 16).toFixed(1)}px ${(12 + L.gl * 24).toFixed(1)}px rgba(255,79,163,${(.18 + .5 * L.gl).toFixed(3)}))`;
+      lg.style.setProperty("--gx", (clamp((sm.x - rc.left) / rc.width) * 100).toFixed(1) + "%"); lg.style.setProperty("--gi", (L.gl * .9).toFixed(3));
+
+      bgwrap.style.transform = `translate3d(${(-nx * 16 + sx).toFixed(1)}px,${(-ny * 10 + sy).toFixed(1)}px,0)`;
+      light.style.setProperty("--lx", sm.x.toFixed(0) + "px"); light.style.setProperty("--ly", sm.y.toFixed(0) + "px"); light.style.opacity = appear;
+
+      // lens flare slides with the cursor (softer once you scroll past the hero); ghosts mirror through the screen centre
+      fCore.style.transform = fStreak.style.transform = `translate3d(${sm.x.toFixed(1)}px,${sm.y.toFixed(1)}px,0)`;
+      [fg1, fg2, fg3].forEach((g, i) => { const q = [.38, .72, 1.3][i]; g.style.transform = `translate3d(${(sm.x + (W / 2 - sm.x) * q).toFixed(1)}px,${(sm.y + (H / 2 - sm.y) * q).toFixed(1)}px,0)`; });
+      const heroF = 1 - .65 * clamp(scrollY / H);
+      flare.style.opacity = (appear * heroF * (live ? .8 : .42) * (1 + shotFlash * .7)).toFixed(3); fStreak.style.transform += ` scaleX(${(1 + shotFlash * .5).toFixed(2)})`;
+
+      // heat stars + pink/violet siren
+      heat = Math.max(0, heat - dt * .5); const n = Math.ceil(heat - .001);
+      if (n !== lastN) { stars.forEach((s, i) => s.classList.toggle("on", i < n)); hud.style.opacity = n ? 1 : 0; lastN = n; }
+      const so = n >= 3 ? Math.min(1, (heat - 2) / 1.5) : 0, s9 = Math.sin(now * 9);
+      siren.style.setProperty("--sa", (Math.max(0, s9) * .5 * so).toFixed(3)); siren.style.setProperty("--sb", (Math.max(0, -s9) * .5 * so).toFixed(3));
+      flash.style.opacity = (shotFlash * .45).toFixed(3);
+
+      // dots: springs + cursor swirl + logo force-field + shock waves
+      waves = waves.filter(w => now - w.t < 1.8); ctx.clearRect(0, 0, W, H);
+      const R = 170, tethers = []; let restN = 0; ctx.beginPath();
+      for (const d of dots) {
+        const x = d.hx + d.x, y = d.hy + d.y; let ax = -26 * d.x - 7.5 * d.vx, ay = -26 * d.y - 7.5 * d.vy, prox = 0, fade = 0;
+        ax += Math.sin(d.hy * .011 + now * .9) * 16; ay += Math.cos(d.hx * .011 + now * .8) * 16;
+        const dx = x - sm.x, dy = y - sm.y, dd = dx * dx + dy * dy;
+        if (dd < R * R) {
+          const dist = Math.sqrt(dd) || 1, q = 1 - dist / R, f = q * q * strength * boost; prox = q * q;
+          ax += dx / dist * f * 1700 - dy / dist * f * 650; ay += dy / dist * f * 1700 + dx / dist * f * 650;
+          if (dist < 115 && tethers.length < 40) tethers.push([x, y, 1 - dist / 115]);
+        }
+        const rx = Math.max(Math.abs(x - lx) - hw, 0), ry = Math.max(Math.abs(y - ly) - hh, 0), rd = Math.hypot(rx, ry);
+        if (rd < 70) { const q = 1 - rd / 70; fade = q;
+          if (rd > 0) { const cx = x - lx, cy = y - ly, cl = Math.hypot(cx, cy) || 1, f = q * q * (500 + 900 * cpS); ax += cx / cl * f; ay += cy / cl * f; } }
+        for (const w of waves) {
+          const age = now - w.t, wd = Math.hypot(x - w.x, y - w.y), band = Math.exp(-(((wd - age * 760) / 55) ** 2)) * (1 - age / 1.8);
+          if (band > .01) { ax += (x - w.x) / (wd || 1) * band * 5200; ay += (y - w.y) / (wd || 1) * band * 5200; prox = Math.max(prox, band * .9); }
+        }
+        d.vx += ax * dt; d.vy += ay * dt; d.x += d.vx * dt; d.y += d.vy * dt;
+        const infl = clamp(Math.hypot(d.x, d.y) / 30 * .6 + prox * .9), al = (.2 + infl * .75) * appear * (1 - fade * .8); if (al < .01) continue;
+        if (infl < .03 && fade === 0) { ctx.moveTo(x + 1.1, y); ctx.arc(x, y, 1.1, 0, 6.2832); restN++; continue; }
+        const c = infl < .6 ? mix(BASE, PINK, infl / .6) : mix(PINK, PEACH, (infl - .6) / .4);     // lavender -> pink -> peach
+        ctx.fillStyle = `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${al.toFixed(3)})`; ctx.beginPath(); ctx.arc(x, y, 1.1 + infl * 2.6, 0, 6.2832); ctx.fill();
+      }
+      if (restN) { ctx.fillStyle = `rgba(${BASE[0]},${BASE[1]},${BASE[2]},${(.2 * appear).toFixed(3)})`; ctx.fill(); }
+      ctx.lineWidth = 1;
+      for (const [x, y, q] of tethers) { ctx.strokeStyle = `rgba(255,150,200,${(q * .35 * appear * strength).toFixed(3)})`; ctx.beginPath(); ctx.moveTo(sm.x, sm.y); ctx.lineTo(x, y); ctx.stroke(); }
+      drawFx(now, dt);
+
+      // crosshair: tightens near the logo, turns into a diamond over buttons, blooms when you fire
+      xhRot += ((hoverUI || cpS > .55 ? 45 : 0) - xhRot) * (1 - Math.exp(-dt * 10));
+      xh.style.setProperty("--g", (11 - cpS * 3 - (hoverUI ? 3 : 0) + shotFlash * 14).toFixed(1) + "px");
+      xh.style.opacity = live && appear > 0 ? 1 : 0;
+      xh.style.transform = `translate3d(${mouse.x}px,${mouse.y}px,0) rotate(${xhRot.toFixed(1)}deg)`;
+
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  })();
+</script>
+
+<script>
+// ================= countdown to the fest =================
+(() => {
+  // Event date: 15 December 2026, 9:00 AM (local time of the visitor). Change the numbers below if the start time changes.
+  const TARGET = new Date(2026, 11, 15, 9, 0, 0).getTime();   // month is 0-based: 11 = December
+  const intro = document.getElementById("intro");
+  const el = { d: document.getElementById("cdD"), h: document.getElementById("cdH"), m: document.getElementById("cdM"), s: document.getElementById("cdS") };
+  const pad = (n, l = 2) => String(n).padStart(l, "0");
+  const set = (node, val) => {
+    if (node.textContent === val) return;
+    node.textContent = val;
+    const box = node.parentElement; box.classList.remove("tick"); void box.offsetWidth; box.classList.add("tick");
+  };
+  function update() {
+    const diff = TARGET - Date.now();
+    if (diff <= 0) { intro.classList.add("done"); return false; }
+    intro.classList.remove("done");
+    const s = Math.floor(diff / 1000);
+    set(el.d, pad(Math.floor(s / 86400), 2));
+    set(el.h, pad(Math.floor(s % 86400 / 3600)));
+    set(el.m, pad(Math.floor(s % 3600 / 60)));
+    set(el.s, pad(s % 60));
+    return true;
+  }
+  if (update()) { const t = setInterval(() => { if (!update()) clearInterval(t); }, 1000); }
+})();
+</script>
+
+<script>
+// ================= scroll effects, spotlight, magnetic buttons =================
+(() => {
+  const $ = id => document.getElementById(id);
+  const about = $("about"), stage = $("stage"), cue = $("cue"), prog = $("prog");
+  const secs = [...document.querySelectorAll(".sec")];
+
+  // cursor spotlight layer inside every section
+  document.querySelectorAll("section").forEach(s => { const sp = document.createElement("div"); sp.className = "spot"; s.prepend(sp); });
+
+  // double the ticker so it loops seamlessly
+  const track = about.querySelector(".track"); track.innerHTML += track.innerHTML;
+
+  // reveal on scroll
+  const io = new IntersectionObserver(es => es.forEach(e => {
+    if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+  }), { threshold: .2 });
+  document.querySelectorAll(".rv").forEach(el => io.observe(el));
+
+  // hero fades and drifts away, progress bar fills, ghost text parallaxes
+  const onScroll = () => {
+    const vh = innerHeight, p = Math.min(1, scrollY / vh), max = document.documentElement.scrollHeight - vh;
+    stage.style.opacity = Math.max(0, 1 - p * 1.15).toFixed(3);
+    stage.style.transform = `translateY(${(-p * 70).toFixed(1)}px) scale(${(1 - p * .1).toFixed(3)})`;
+    if (cue) cue.style.opacity = Math.max(0, 1 - p * 4).toFixed(3);
+    prog.style.transform = `scaleX(${max > 0 ? (scrollY / max).toFixed(4) : 0})`;
+    about.style.setProperty("--gy", ((scrollY - vh) * -.12).toFixed(1) + "px");
+    secs.forEach(s => s.style.setProperty("--gy", (s.getBoundingClientRect().top * .1).toFixed(1) + "px"));
+  };
+  addEventListener("scroll", onScroll, { passive: true }); onScroll();
+
+  // cards tilt toward the cursor and light up under it
+  document.querySelectorAll(".card").forEach(c => {
+    c.addEventListener("pointermove", e => {
+      const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+      c.style.setProperty("--mx", (x * 100).toFixed(1) + "%"); c.style.setProperty("--my", (y * 100).toFixed(1) + "%"); c.style.setProperty("--so", .3);
+      c.style.transform = `perspective(900px) rotateY(${((x - .5) * 8).toFixed(2)}deg) rotateX(${((.5 - y) * 8).toFixed(2)}deg)`;
+    });
+    c.addEventListener("pointerleave", () => { c.style.transform = ""; c.style.setProperty("--so", 0); });
+  });
+
+  // magnetic buttons: they lean toward the cursor
+  document.querySelectorAll(".reg,.mail,.bump").forEach(b => {
+    b.addEventListener("pointermove", e => {
+      const r = b.getBoundingClientRect();
+      b.style.translate = `${((e.clientX - r.left - r.width / 2) * .22).toFixed(1)}px ${((e.clientY - r.top - r.height / 2) * .3).toFixed(1)}px`;
+    });
+    b.addEventListener("pointerleave", () => { b.style.translate = ""; });
+  });
+})();
+</script>
+<script src="js/events-data.js"></script>
+<script>
+// Hero slogan + ticker — the fest tagline from events-data.js (YN.hero), not an event
+(() => {
+  const hero = YN.hero || { n: "BIZ BYTE", t: "WHERE BUSINESS MEETS TECHNOLOGY" };
+  document.querySelectorAll(".slogan-name").forEach(el => { el.textContent = hero.n; });
+  document.querySelectorAll(".slogan-line").forEach(el => { el.textContent = hero.t; });
+  document.querySelectorAll(".tick-ev").forEach(el => { el.textContent = hero.n; });
+  document.querySelectorAll(".tick-th").forEach(el => { el.textContent = hero.t; });
+})();
+</script>
+<script>
+// ================= events: tracks + carousel =================
+(() => {
+  const $ = id => document.getElementById(id);
+  if (!$("evx")) return;
+
+  // ---- edit the events here: n = name, t = theme, d = description, m = team + date ----
+  const TRACKS = Object.values(YN.tracks).map(track => ({
+    ...track,
+    events: YN.events.filter(event => event.track === track.code),
+  }));
+
+  const evx = $("evx"), menu = $("evMenu"), stage = $("evStage"), posBar = $("evPos"), detail = $("evDetail");
+  const nameEl = $("evName"), themeEl = $("evTheme"), descEl = $("evDesc"), metaEl = $("evMeta");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let ti = 0, ai = 0, tiles = [], inView = false, suppress = false, polling = false, prevPad = [false, false, false, false];
+
+  const CH = "ABCDEFGHJKLMNPRSTUVWXYZ0123456789";
+  function scramble(el, txt) {                     // letters flicker, then lock in (same effect as the nav)
+    clearInterval(el._t);
+    if (reduce) { el.textContent = txt; return; }
+    let f = 0;
+    el._t = setInterval(() => {
+      const done = Math.floor(++f / 1.6);
+      el.textContent = [...txt].map((c, i) => c === " " || i < done ? c : CH[Math.random() * CH.length | 0]).join("");
+      if (done >= txt.length) { clearInterval(el._t); el.textContent = txt; }
+    }, 28);
+  }
+
+  menu.innerHTML = TRACKS.map((t, i) =>
+    `<button class="trk" type="button" role="tab" data-i="${i}"><span>${t.name}</span><em>${String(t.events.length).padStart(2, "0")}</em></button>`).join("");
+  menu.addEventListener("click", e => { const b = e.target.closest(".trk"); if (b) setTrack(+b.dataset.i); });
+
+  function layout() {
+    const n = tiles.length, half = Math.floor(n / 2);
+    tiles.forEach((el, i) => {
+      const o = ((i - ai + n + half) % n) - half, d = Math.abs(o), wrapped = el._o !== undefined && Math.abs(o - el._o) > half;
+      if (wrapped) el.style.transition = "none";   // a tile that wraps around jumps unseen instead of sliding across the row
+      el.style.setProperty("--o", o);
+      el.style.setProperty("--s", d === 0 ? 1.3 : d === 1 ? .92 : .78);
+      el.style.opacity = d === 0 ? 1 : d === 1 ? .88 : d === 2 ? .5 : 0;
+      el.style.zIndex = 10 - d; el.style.pointerEvents = d > 2 ? "none" : "auto";
+      el.classList.toggle("on", d === 0); el.dataset.d = d; el.tabIndex = d === 0 ? 0 : -1;
+      if (wrapped) { void el.offsetWidth; el.style.transition = ""; }
+      el._o = o;
+    });
+    posBar.style.setProperty("--p", n > 1 ? ai / (n - 1) : 0);
+  }
+
+  function setDetail() {
+    const e = TRACKS[ti].events[ai];
+    scramble(nameEl, e.n); themeEl.textContent = e.t; descEl.textContent = e.about;
+    metaEl.textContent = `${e.type} · ${e.cap} ${e.max === 1 ? "PERSON" : "MEMBERS"}`;
+    detail.classList.remove("swap"); void detail.offsetWidth; detail.classList.add("swap");
+  }
+
+  function update() { layout(); setDetail(); }
+  function go(d) { const n = tiles.length; ai = (ai + d + n) % n; update(); }
+
+  function setTrack(i) {
+    ti = (i + TRACKS.length) % TRACKS.length; ai = 0; evx.dataset.track = ti;
+    menu.querySelectorAll(".trk").forEach((b, j) => { b.classList.toggle("on", j === ti); b.setAttribute("aria-selected", j === ti); });
+    stage.querySelectorAll(".tile").forEach(t => t.remove());
+    const T = TRACKS[ti];
+    tiles = T.events.map((e, i) => {
+      const el = document.createElement("a");
+      el.className = "tile"; el.href = `event.html?e=${encodeURIComponent(e.id)}`;
+      el.setAttribute("aria-label", `View ${e.n} event details`);
+      el.style.setProperty("--g1", T.c[0]); el.style.setProperty("--g2", T.c[1]); el.style.setProperty("--ang", (120 + i * 28) + "deg");
+      el.innerHTML = `<span class="t-code">${T.code}-${String(i + 1).padStart(2, "0")}</span><span class="t-ghost">${e.n[0]}</span><div class="t-txt"><b>${e.n}</b><i>${e.t}</i></div>`;
+      el.style.backgroundImage = `url("${YN.eventScene(e)}")`;
+      stage.appendChild(el); return el;
+    });
+    void stage.offsetWidth;                         // tiles start at the centre, then fan out
+    update();
+  }
+
+  $("evPrev").addEventListener("click", () => go(-1));
+  $("evNext").addEventListener("click", () => go(1));
+  stage.addEventListener("click", e => {
+    if (!suppress) return;
+    e.preventDefault();
+    e.stopPropagation();
+    suppress = false;
+  }, true);
+
+  // keyboard (only while the panel is on screen)
+  addEventListener("keydown", e => {
+    if (!inView || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === "ArrowLeft") go(-1);
+    else if (e.key === "ArrowRight") go(1);
+    else if (e.key >= "1" && e.key <= String(TRACKS.length)) setTrack(+e.key - 1);
+  });
+
+  // swipe / drag
+  let sx = null;
+  stage.addEventListener("pointerdown", e => { sx = e.clientX; });
+  addEventListener("pointerup", e => {
+    if (sx === null) return; const dx = e.clientX - sx; sx = null;
+    if (Math.abs(dx) > 40) { go(dx < 0 ? 1 : -1); suppress = true; setTimeout(() => { suppress = false; }, 0); }
+  });
+
+  // gamepad: L1 / R1 browse, D-pad up / down switch track
+  function poll() {
+    if (!inView) { polling = false; return; }
+    const pad = navigator.getGamepads ? [...navigator.getGamepads()].find(Boolean) : null;
+    const now = [4, 5, 12, 13].map(i => !!(pad && pad.buttons[i] && pad.buttons[i].pressed));
+    if (now[0] && !prevPad[0]) go(-1);
+    if (now[1] && !prevPad[1]) go(1);
+    if (now[2] && !prevPad[2]) setTrack(ti - 1);
+    if (now[3] && !prevPad[3]) setTrack(ti + 1);
+    prevPad = now; requestAnimationFrame(poll);
+  }
+  new IntersectionObserver(([en]) => {
+    inView = en.isIntersecting;
+    if (inView && !polling) { polling = true; requestAnimationFrame(poll); }
+  }, { threshold: .4 }).observe(evx);
+
+  setTrack(1);
+})();
+
+</script>
+<script src="js/transition.js"></script>
+</body>
+</html>

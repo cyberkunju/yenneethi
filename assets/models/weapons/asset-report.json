@@ -1,0 +1,93 @@
+{
+  "tool": "optimize-asset",
+  "input": "D:\\dshcreative\\assets\\raw\\combat_norm\\rocket.glb",
+  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\weapons\\rocket.glb",
+  "mode": "webp",
+  "startedAt": "2026-12-01T20:37:55.144Z",
+  "before": {
+    "file": "D:\\dshcreative\\assets\\raw\\combat_norm\\rocket.glb",
+    "bytes": 15244,
+    "mb": 0.01,
+    "triangles": 184,
+    "vertices": 320,
+    "drawCalls": 4,
+    "meshes": 1,
+    "nodes": 1,
+    "scenes": 1,
+    "materials": [
+      {
+        "name": "dark",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "gold",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "green",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "_defaultMat",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      }
+    ],
+    "textures": [],
+    "animations": [],
+    "skins": 0,
+    "extensionsUsed": []
+  },
+  "after": {
+    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\weapons\\rocket.glb",
+    "bytes": 4516,
+    "mb": 0,
+    "triangles": 184,
+    "vertices": 316,
+    "drawCalls": 4,
+    "meshes": 1,
+    "nodes": 1,
+    "scenes": 1,
+    "materials": [
+      {
+        "name": "dark",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "gold",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "green",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "_defaultMat",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      }
+    ],
+    "textures": [],
+    "animations": [],
+    "skins": 0,
+    "extensionsUsed": [
+      "KHR_draco_mesh_compression"
+    ]
+  },
+  "cliOutput": "> dedup\r\n√ dedup                3ms\r\n> instance\r\n√ instance             1ms\r\n> palette\r\n√ palette              1ms\r\n> flatten\r\n√ flatten              1ms\r\n> join\r\n√ join                 2ms\r\n> weld\r\n√ weld                 2ms\r\n> simplify\r\n√ simplify             3ms\r\n> resample\r\n√ resample             0ms\r\n> prune\r\n√ prune                2ms\r\n> sparse\r\n√ sparse               1ms\r\n> textureCompress\r\n√ textureCompress      0ms\r\n> draco\r\n√ draco                1ms\r\n\ninfo: rocket.glb (15.24 KB) → rocket.glb (4.52 KB)",
+  "gates": {
+    "fileSize": true,
+    "textures": true,
+    "triangles": true,
+    "drawCalls": true
+  },
+  "pass": true,
+  "savedPct": 70.4,
+  "gateIssues": []
+}

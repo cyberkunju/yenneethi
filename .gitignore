@@ -1,0 +1,7 @@
+*.bak-*
+.DS_Store
+Thumbs.db
+backend/__pycache__/
+backend/*.pyc
+backend/uploads/*
+!backend/uploads/.gitkeep

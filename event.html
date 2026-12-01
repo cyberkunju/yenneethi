@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event · YEN NEETHI 2K2VI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css">
+
+</head>
+<body data-page="event">
+<main>
+  <div class="ghost" id="ghost" aria-hidden="true"></div>
+  <div class="wrap" id="app"></div>
+</main>
+<script src="js/events-data.js"></script>
+<script>
+(() => {
+  const app = document.getElementById("app"), E = YN.events;
+  const id = new URLSearchParams(location.search).get("e"), i = E.findIndex(x => x.id === id), ev = E[i];
+  if (!ev) {
+    app.innerHTML = `<h1 class="big">EVENT NOT FOUND</h1>
+      <p class="lead" style="margin-top:20px">We could not find that event. Pick one from the list:</p>
+      <div class="cta"><a class="btn" href="events.html">BROWSE EVENTS</a></div>`;
+    return;
+  }
+  document.title = ev.n + " · YEN NEETHI 2K2VI";
+  document.getElementById("ghost").textContent = ev.n[0];
+  const T = YN.tracks[ev.track], prev = E[(i + E.length - 1) % E.length], next = E[(i + 1) % E.length];
+  app.innerHTML = `
+    <header class="event-hero">
+      <div class="event-hero-art" aria-hidden="true"></div>
+      <div class="event-hero-content">
+        <div class="tag">${T.name} · ${ev.code}</div>
+        <h1 class="big">${ev.n}</h1>
+        <p class="theme">${ev.t}</p>
+      </div>
+    </header>
+
+    <div class="chips">
+      <div class="panel chip"><small>TYPE</small><b>${ev.type}</b></div>
+      <div class="panel chip"><small>TEAM SIZE</small><b>${ev.cap} ${ev.max === 1 ? "PERSON" : "MEMBERS"}</b></div>
+    </div>
+
+    <h2 class="sh">ABOUT THE EVENT</h2>
+    <p class="lead">${ev.about}</p>
+
+    <h2 class="sh">RULES</h2>
+    <ol class="rl">${ev.rules.map(r => `<li>${r}</li>`).join("")}</ol>
+
+    <h2 class="sh">CONTACT</h2>
+    <div class="cg">${ev.contacts.map(c => `<div class="panel"><small>${c.n}</small><a href="tel:${c.p.replace(/\s/g, "")}">${c.p}</a></div>`).join("")}</div>
+
+    <div class="cta">
+      <a class="btn" href="registration.html?e=${ev.id}">REGISTER NOW</a>
+    </div>
+    <nav class="nx" aria-label="Other events"><a href="event.html?e=${prev.id}">← ${prev.n}</a><a href="event.html?e=${next.id}">${next.n} →</a></nav>`;
+  app.querySelector(".event-hero-art").style.backgroundImage = `url("${YN.eventScene(ev)}")`;
+})();
+// nav.js links are written for home.html (#about...). On this page point them back to home.html.
+addEventListener("DOMContentLoaded", () => document.querySelectorAll("#yn-nav a[href^='#'],#yn-menu a[href^='#']")
+  .forEach(a => a.setAttribute("href", "home.html" + a.getAttribute("href"))));
+</script>
+<script src="js/site-audio.js"></script>
+<script src="js/nav.js" defer></script>
+<script src="js/footer.js" defer></script>
+<script src="js/transition.js"></script>
+</body>
+</html>

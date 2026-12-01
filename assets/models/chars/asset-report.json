@@ -1,0 +1,398 @@
+{
+  "tool": "optimize-asset",
+  "input": "D:\\dshcreative\\_vendor\\chars\\readyplayer.me.glb",
+  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\chars\\jason.glb",
+  "mode": "webp",
+  "startedAt": "2026-12-01T18:40:41.920Z",
+  "before": {
+    "file": "D:\\dshcreative\\_vendor\\chars\\readyplayer.me.glb",
+    "bytes": 1838884,
+    "mb": 1.75,
+    "triangles": 15817,
+    "vertices": 9596,
+    "drawCalls": 10,
+    "meshes": 10,
+    "nodes": 78,
+    "scenes": 1,
+    "materials": [
+      {
+        "name": "Wolf3D_Eye",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "Wolf3D_Skin",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "Wolf3D_Teeth",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "Wolf3D_Beard",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "Wolf3D_Headwear",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "Wolf3D_Body",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "Wolf3D_Outfit_Bottom",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "Wolf3D_Outfit_Footwear",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "Wolf3D_Outfit_Top",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      }
+    ],
+    "textures": [
+      {
+        "name": "Wolf3D_Teeth",
+        "width": 128,
+        "height": 128,
+        "mime": "image/jpeg",
+        "bytes": 1945
+      },
+      {
+        "name": "baseColor",
+        "width": 1024,
+        "height": 1024,
+        "mime": "image/jpeg",
+        "bytes": 34003
+      },
+      {
+        "name": "baseColor",
+        "width": 64,
+        "height": 64,
+        "mime": "image/jpeg",
+        "bytes": 7944
+      },
+      {
+        "name": "beard-26-N",
+        "width": 256,
+        "height": 256,
+        "mime": "image/jpeg",
+        "bytes": 4362
+      },
+      {
+        "name": "baseColor",
+        "width": 2,
+        "height": 2,
+        "mime": "image/jpeg",
+        "bytes": 267
+      },
+      {
+        "name": "headwear-cowboy-03-N",
+        "width": 1024,
+        "height": 1021,
+        "mime": "image/jpeg",
+        "bytes": 402781
+      },
+      {
+        "name": "headwear-cowboy-05-D",
+        "width": 1024,
+        "height": 1021,
+        "mime": "image/jpeg",
+        "bytes": 240153
+      },
+      {
+        "name": "headwear-cowboy-03-R",
+        "width": 512,
+        "height": 510,
+        "mime": "image/png",
+        "bytes": 114305
+      },
+      {
+        "name": "body-athletic-m-N",
+        "width": 512,
+        "height": 512,
+        "mime": "image/jpeg",
+        "bytes": 12388
+      },
+      {
+        "name": "outfit-wedding-02-v2-m-bottom-N",
+        "width": 512,
+        "height": 512,
+        "mime": "image/jpeg",
+        "bytes": 11860
+      },
+      {
+        "name": "outfit-wedding-01-v2-m-bottom-D",
+        "width": 1024,
+        "height": 1024,
+        "mime": "image/jpeg",
+        "bytes": 83011
+      },
+      {
+        "name": "outfit-wedding-02-v2-m-bottom-M-outfit-wedding-02-v2-m-bottom-R",
+        "width": 512,
+        "height": 512,
+        "mime": "image/jpeg",
+        "bytes": 3980
+      },
+      {
+        "name": "outfit-wedding-02-v2-m-footwear-N",
+        "width": 512,
+        "height": 512,
+        "mime": "image/jpeg",
+        "bytes": 21839
+      },
+      {
+        "name": "outfit-wedding-01-v2-m-footwear-D",
+        "width": 1024,
+        "height": 1024,
+        "mime": "image/jpeg",
+        "bytes": 14574
+      },
+      {
+        "name": "outfit-wedding-02-v2-m-footwear-R",
+        "width": 512,
+        "height": 512,
+        "mime": "image/jpeg",
+        "bytes": 10169
+      },
+      {
+        "name": "outfit-wedding-02-v2-m-top-N",
+        "width": 512,
+        "height": 512,
+        "mime": "image/jpeg",
+        "bytes": 14142
+      },
+      {
+        "name": "outfit-wedding-01-v2-m-top-D",
+        "width": 1024,
+        "height": 1024,
+        "mime": "image/jpeg",
+        "bytes": 71134
+      },
+      {
+        "name": "outfit-wedding-02-v2-m-top-M-outfit-wedding-02-v2-m-top-R",
+        "width": 512,
+        "height": 512,
+        "mime": "image/jpeg",
+        "bytes": 7067
+      },
+      {
+        "name": "baseColor",
+        "width": 2,
+        "height": 2,
+        "mime": "image/jpeg",
+        "bytes": 269
+      }
+    ],
+    "animations": [],
+    "skins": 1,
+    "extensionsUsed": []
+  },
+  "after": {
+    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\chars\\jason.glb",
+    "bytes": 592128,
+    "mb": 0.56,
+    "triangles": 15726,
+    "vertices": 9548,
+    "drawCalls": 10,
+    "meshes": 10,
+    "nodes": 77,
+    "scenes": 1,
+    "materials": [
+      {
+        "name": "Wolf3D_Eye",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "Wolf3D_Skin",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "Wolf3D_Teeth",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "Wolf3D_Beard",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "Wolf3D_Headwear",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "Wolf3D_Body",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "Wolf3D_Outfit_Bottom",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "Wolf3D_Outfit_Footwear",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      },
+      {
+        "name": "Wolf3D_Outfit_Top",
+        "alphaMode": "OPAQUE",
+        "doubleSided": false
+      }
+    ],
+    "textures": [
+      {
+        "name": "Wolf3D_Teeth",
+        "width": 128,
+        "height": 128,
+        "mime": "image/webp",
+        "bytes": 988
+      },
+      {
+        "name": "baseColor",
+        "width": 1024,
+        "height": 1024,
+        "mime": "image/webp",
+        "bytes": 12814
+      },
+      {
+        "name": "baseColor",
+        "width": 64,
+        "height": 64,
+        "mime": "image/webp",
+        "bytes": 468
+      },
+      {
+        "name": "beard-26-N",
+        "width": 256,
+        "height": 256,
+        "mime": "image/webp",
+        "bytes": 3816
+      },
+      {
+        "name": "headwear-cowboy-03-N",
+        "width": 1024,
+        "height": 1021,
+        "mime": "image/webp",
+        "bytes": 42056
+      },
+      {
+        "name": "headwear-cowboy-05-D",
+        "width": 1024,
+        "height": 1021,
+        "mime": "image/webp",
+        "bytes": 15552
+      },
+      {
+        "name": "headwear-cowboy-03-R",
+        "width": 512,
+        "height": 510,
+        "mime": "image/webp",
+        "bytes": 7560
+      },
+      {
+        "name": "body-athletic-m-N",
+        "width": 512,
+        "height": 512,
+        "mime": "image/webp",
+        "bytes": 12676
+      },
+      {
+        "name": "outfit-wedding-02-v2-m-bottom-N",
+        "width": 512,
+        "height": 512,
+        "mime": "image/webp",
+        "bytes": 11356
+      },
+      {
+        "name": "outfit-wedding-01-v2-m-bottom-D",
+        "width": 1024,
+        "height": 1024,
+        "mime": "image/webp",
+        "bytes": 98180
+      },
+      {
+        "name": "outfit-wedding-02-v2-m-bottom-M-outfit-wedding-02-v2-m-bottom-R",
+        "width": 512,
+        "height": 512,
+        "mime": "image/webp",
+        "bytes": 2736
+      },
+      {
+        "name": "outfit-wedding-02-v2-m-footwear-N",
+        "width": 512,
+        "height": 512,
+        "mime": "image/webp",
+        "bytes": 26636
+      },
+      {
+        "name": "outfit-wedding-01-v2-m-footwear-D",
+        "width": 1024,
+        "height": 1024,
+        "mime": "image/webp",
+        "bytes": 9832
+      },
+      {
+        "name": "outfit-wedding-02-v2-m-footwear-R",
+        "width": 512,
+        "height": 512,
+        "mime": "image/webp",
+        "bytes": 8354
+      },
+      {
+        "name": "outfit-wedding-02-v2-m-top-N",
+        "width": 512,
+        "height": 512,
+        "mime": "image/webp",
+        "bytes": 14788
+      },
+      {
+        "name": "outfit-wedding-01-v2-m-top-D",
+        "width": 1024,
+        "height": 1024,
+        "mime": "image/webp",
+        "bytes": 77020
+      },
+      {
+        "name": "outfit-wedding-02-v2-m-top-M-outfit-wedding-02-v2-m-top-R",
+        "width": 512,
+        "height": 512,
+        "mime": "image/webp",
+        "bytes": 6148
+      }
+    ],
+    "animations": [],
+    "skins": 1,
+    "extensionsUsed": [
+      "EXT_texture_webp",
+      "KHR_draco_mesh_compression"
+    ]
+  },
+  "cliOutput": "\u001b[33m>\u001b[39m dedup\r\n\u001b[32m√\u001b[39m dedup                3ms\r\n\u001b[33m>\u001b[39m instance\r\n\u001b[32m√\u001b[39m instance             1ms\r\n\u001b[33m>\u001b[39m palette\r\n\u001b[32m√\u001b[39m palette              0ms\r\n\u001b[33m>\u001b[39m flatten\r\n\u001b[32m√\u001b[39m flatten              2ms\r\n\u001b[33m>\u001b[39m join\r\n\u001b[32m√\u001b[39m join                 1ms\r\n\u001b[33m>\u001b[39m weld\r\n\u001b[32m√\u001b[39m weld                 16ms\r\n\u001b[33m>\u001b[39m simplify\r\n\u001b[32m√\u001b[39m simplify             30ms\r\n\u001b[33m>\u001b[39m resample\r\n\u001b[32m√\u001b[39m resample             0ms\r\n\u001b[33m>\u001b[39m prune\r\n\u001b[32m√\u001b[39m prune                54ms\r\n\u001b[33m>\u001b[39m sparse\r\n\u001b[32m√\u001b[39m sparse               6ms\r\n\u001b[33m>\u001b[39m textureCompress\r\n\u001b[32m√\u001b[39m textureCompress      168ms\r\n\u001b[33m>\u001b[39m draco\r\n\u001b[32m√\u001b[39m draco                9ms\r\n\ninfo: readyplayer.me.glb (1.84 MB) → jason.glb (592.13 KB)",
+  "gates": {
+    "fileSize": true,
+    "textures": true,
+    "triangles": true,
+    "drawCalls": true
+  },
+  "pass": true,
+  "savedPct": 67.8,
+  "gateIssues": []
+}

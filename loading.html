@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YEN NEETHI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css">
+<style>
+  /* loading page theme overrides (pink / violet / peach, same as the site) */
+  html:has(body[data-page="loading"]), body[data-page="loading"] { background: #17122e; }
+  body[data-page="loading"] #vignette {
+    background: radial-gradient(ellipse at center, transparent 45%, rgba(23,18,46,.7) 100%);
+  }
+</style>
+</head>
+<body data-page="loading">
+<div id="vignette"></div>
+<script src="js/site-audio.js"></script>
+<script src="assets/vendor/three/three.min.js"></script>
+<script>
+(() => {
+  // ---------- Settings ----------
+  const TEXT = "SHOW TIME!";
+  const DURATION = 3;        // seconds the shooting takes
+  const GAP_PX = 15;         // spacing between holes (smaller = more bullets)
+  const FLIGHT = 0.04;       // bullet flight time in seconds
+  const REDIRECT_URL = "home.html";   // page that shows through the shop opening
+  // shop front size (world units)
+  const OW = 26, FLOOR = -4.6, TOPY = 6.6, SH = TOPY - FLOOR;
+  // ------------------------------
+
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const FONT = '"Bebas Neue",Impact,"Arial Narrow",sans-serif';
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const ease = q => q < .5 ? 4*q*q*q : 1 - Math.pow(-2*q + 2, 3) / 2;
+  const tween = (ms, fn) => new Promise(res => {
+    const s = performance.now();
+    (function k() { const q = Math.min(1, (performance.now() - s) / ms); fn(q); q < 1 ? requestAnimationFrame(k) : res(); })();
+  });
+
+  // ===== 1. Turn the name into outline hole positions (skewed like the site headings) =====
+  function computeTargets() {
+    const CW = 1800, CH = 400, S = 22 / CW, CY = 1.25, SK = -0.1405; // skewX(-8deg)
+    const c = document.createElement("canvas"); c.width = CW; c.height = CH;
+    const o = c.getContext("2d", { willReadFrequently: true });
+    o.textAlign = "center"; o.textBaseline = "middle"; o.fillStyle = "#000";
+    let size = 200; o.font = `${size}px ${FONT}`;
+    size *= 1650 / o.measureText(TEXT).width; o.font = `${size}px ${FONT}`;
+    o.setTransform(1, 0, SK, 1, -SK * CH / 2, 0);
+    o.fillText(TEXT, CW / 2, CH / 2);
+    const a = o.getImageData(0, 0, CW, CH).data;
+    const f = (x, y) => x >= 0 && y >= 0 && x < CW && y < CH && a[(y * CW + x) * 4 + 3] > 128;
+    const cols = Math.ceil(CW / GAP_PX) + 2, grid = [], pts = [];
+    for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
+      if (!f(x, y) || (f(x-1,y) && f(x+1,y) && f(x,y-1) && f(x,y+1))) continue;
+      const cx = (x / GAP_PX) | 0, cy = (y / GAP_PX) | 0; let ok = true;
+      for (let j = cy-1; j <= cy+1 && ok; j++) for (let i = cx-1; i <= cx+1 && ok; i++) {
+        const l = grid[j * cols + i]; if (!l) continue;
+        for (const d of l) if ((d.px-x)**2 + (d.py-y)**2 < GAP_PX*GAP_PX*0.95) { ok = false; break; }
+      }
+      if (!ok) continue;
+      const p = { px: x, py: y, x: (x - CW/2) * S, y: CY - (y - CH/2) * S };
+      (grid[cy * cols + cx] ||= []).push(p); pts.push(p);
+    }
+    for (let i = pts.length - 1; i > 0; i--) { const j = (Math.random() * (i+1)) | 0; [pts[i], pts[j]] = [pts[j], pts[i]]; }
+    return pts;
+  }
+
+  // ===== 2. Three.js scene =====
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
+  renderer.localClippingEnabled = true;           // slats vanish into the housing box
+  renderer.setClearColor(0x000000, 0);
+  document.body.prepend(renderer.domElement);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x17122e);
+  const FOV = 45, tanH = Math.tan(FOV * Math.PI / 360);
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 300); scene.add(camera);
+
+  scene.add(new THREE.AmbientLight(0xb8a8ff, 0.55));
+  const sun = new THREE.DirectionalLight(0xffd2a8, 0.8); sun.position.set(-6, 10, 12); scene.add(sun);
+  const rimL = new THREE.DirectionalLight(0xff4fa3, 0.35); rimL.position.set(8, -4, 10); scene.add(rimL);
+  const neonLight = new THREE.PointLight(0xff4fa3, 1.1, 40, 1.5); neonLight.position.set(0, TOPY + 2.6, 3.5); scene.add(neonLight);
+  const warmLight = new THREE.PointLight(0xffc48a, 0, 30, 1.4); warmLight.position.set(0, FLOOR + .8, 3); scene.add(warmLight); // light spilling out when it opens
+
+  // ---------- textures ----------
+  function shutterTex() {
+    const N = 512, SL = 64, c = document.createElement("canvas"); c.width = c.height = N; const g = c.getContext("2d");
+    for (let i = 0; i < N / SL; i++) {
+      const y = i * SL, gr = g.createLinearGradient(0, y, 0, y + SL);
+      gr.addColorStop(0, "#5a46a0"); gr.addColorStop(.35, "#3a2b78"); gr.addColorStop(1, "#1d1440");
+      g.fillStyle = gr; g.fillRect(0, y, N, SL);
+      g.fillStyle = "rgba(255,200,240,.22)"; g.fillRect(0, y, N, 2);
+      g.fillStyle = "rgba(8,3,22,.75)"; g.fillRect(0, y + SL - 5, N, 5);
+      g.fillStyle = "rgba(255,79,163,.10)"; g.fillRect(0, y + SL - 9, N, 3);
+    }
+    for (let i = 0; i < 2600; i++) {
+      g.fillStyle = Math.random() < .5 ? "rgba(0,0,0,.14)" : "rgba(255,255,255,.07)";
+      g.fillRect(rnd(0, N), rnd(0, N), rnd(1, 3), rnd(1, 2));
+    }
+    for (let i = 0; i < 14; i++) {
+      const x = rnd(0, N), y = rnd(0, N), r = rnd(30, 110), gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, Math.random() < .5 ? "rgba(0,0,0,.14)" : "rgba(255,196,138,.07)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(OW / 8, SH / 8); t.anisotropy = 8; return t;      // 1 slat = 1 world unit
+  }
+  function brickTex() {
+    const N = 512, c = document.createElement("canvas"); c.width = c.height = N; const g = c.getContext("2d");
+    g.fillStyle = "#120c28"; g.fillRect(0, 0, N, N);
+    for (let r = 0; r < 16; r++) for (let x = -64; x < N + 64; x += 64) {
+      const ox = r % 2 ? 32 : 0, y = r * 32;
+      g.fillStyle = `hsl(${rnd(255,275)},${rnd(30,42)}%,${rnd(16,25)}%)`; g.fillRect(x + ox + 2, y + 2, 60, 28);
+      g.fillStyle = "rgba(255,200,240,.07)"; g.fillRect(x + ox + 2, y + 2, 60, 2);
+    }
+    for (let i = 0; i < 3500; i++) { g.fillStyle = Math.random() < .5 ? "rgba(0,0,0,.18)" : "rgba(255,255,255,.05)"; g.fillRect(rnd(0, N), rnd(0, N), rnd(1, 3), rnd(1, 3)); }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 8, 1 / 8); t.anisotropy = 8; return t;
+  }
+  function pavementTex() {
+    const N = 512, c = document.createElement("canvas"); c.width = c.height = N; const g = c.getContext("2d");
+    g.fillStyle = "#1d1638"; g.fillRect(0, 0, N, N);
+    for (let i = 0; i < 4000; i++) { g.fillStyle = Math.random() < .5 ? "rgba(0,0,0,.2)" : "rgba(255,255,255,.05)"; g.fillRect(rnd(0, N), rnd(0, N), rnd(1, 3), rnd(1, 3)); }
+    g.fillStyle = "#0b0720"; for (let i = 0; i <= 4; i++) { g.fillRect(i * 128 - 2, 0, 4, N); g.fillRect(0, i * 128 - 2, N, 4); }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(170 / 8, 60 / 8); t.anisotropy = 8; return t;
+  }
+
+  // ---------- shop front ----------
+  // brick facade with a rectangular opening for the shutter
+  const sh = new THREE.Shape(); sh.moveTo(-85, FLOOR - 1); sh.lineTo(85, FLOOR - 1); sh.lineTo(85, 55); sh.lineTo(-85, 55); sh.closePath();
+  const hole = new THREE.Path(); hole.moveTo(-(OW / 2 - .2), FLOOR); hole.lineTo(-(OW / 2 - .2), TOPY); hole.lineTo(OW / 2 - .2, TOPY); hole.lineTo(OW / 2 - .2, FLOOR); hole.closePath();
+  sh.holes.push(hole);
+  const bt = brickTex();
+  const facade = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshStandardMaterial({ map: bt, bumpMap: bt, bumpScale: 2, roughness: .9, metalness: 0 }));
+  facade.position.z = -0.3; scene.add(facade);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(170, 60), new THREE.MeshStandardMaterial({ map: pavementTex(), roughness: .6, metalness: .2 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.set(0, FLOOR - 1, 29.7); scene.add(ground);
+
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x3a2f6e, metalness: .6, roughness: .45 });
+  const box = new THREE.Mesh(new THREE.BoxGeometry(OW + 1.4, 1.7, 1.1), frameMat); box.position.set(0, TOPY + .85, .45); scene.add(box);   // housing box the shutter rolls into
+  const lip = new THREE.Mesh(new THREE.BoxGeometry(OW + 1.5, .14, 1.2), new THREE.MeshStandardMaterial({ color: 0x1b1438, metalness: .5, roughness: .5 })); lip.position.set(0, TOPY + .05, .45); scene.add(lip);
+  for (const s of [-1, 1]) {                                                                                                                     // side guide rails
+    const gd = new THREE.Mesh(new THREE.BoxGeometry(.6, SH + .1, .5), frameMat); gd.position.set(s * (OW / 2 + .15), (FLOOR + TOPY) / 2, .1); scene.add(gd);
+  }
+  const neon = new THREE.Mesh(new THREE.BoxGeometry(OW + 1, .14, .14), new THREE.MeshBasicMaterial({ color: 0xff4fa3 })); neon.position.set(0, TOPY + 2.6, .95); scene.add(neon);
+  const neon2 = new THREE.Mesh(new THREE.BoxGeometry(OW + 1, .05, .05), new THREE.MeshBasicMaterial({ color: 0xffc48a })); neon2.position.set(0, TOPY + 2.45, .95); scene.add(neon2);
+
+  // ---------- the roller shutter (moves as one group, clipped at the housing box) ----------
+  const clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), TOPY);
+  const shutG = new THREE.Group(); scene.add(shutG);
+  const wt = shutterTex();
+  const slats = new THREE.Mesh(new THREE.PlaneGeometry(OW, SH),
+    new THREE.MeshStandardMaterial({ map: wt, bumpMap: wt, bumpScale: 2.2, roughness: .55, metalness: .45, clippingPlanes: [clip] }));
+  slats.position.set(0, (FLOOR + TOPY) / 2, 0); shutG.add(slats);
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x8a6ad8, metalness: .7, roughness: .35, clippingPlanes: [clip] });
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(OW, .38, .32), railMat); rail.position.set(0, FLOOR + .19, .12); shutG.add(rail);
+  const rimBar = new THREE.Mesh(new THREE.BoxGeometry(OW, .06, .34), new THREE.MeshStandardMaterial({ color: 0xff4fa3, emissive: 0x551133, metalness: .5, roughness: .4, clippingPlanes: [clip] }));
+  rimBar.position.set(0, FLOOR + .41, .12); shutG.add(rimBar);
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(1.9, .14, .12), new THREE.MeshStandardMaterial({ color: 0x1b0f2e, metalness: .5, roughness: .4, clippingPlanes: [clip] }));
+  handle.position.set(0, FLOOR + .2, .32); shutG.add(handle);
+
+  // bullet hole decal: bent dark rim, warm light shining through the middle
+  function holeTexture() {
+    const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d");
+    const gr = g.createRadialGradient(64,64,0,64,64,64);
+    [[0,"rgba(255,236,205,1)"],[.24,"rgba(255,196,138,1)"],[.36,"rgba(255,110,175,.95)"],[.5,"rgba(14,7,34,1)"],[.78,"rgba(60,45,110,.5)"],[1,"rgba(60,45,110,0)"]]
+      .forEach(([s,col]) => gr.addColorStop(s, col));
+    g.fillStyle = gr; g.beginPath();
+    for (let i = 0; i < 20; i++) { const an = i/20*Math.PI*2, r = 64*rnd(.72,1);
+      i ? g.lineTo(64+Math.cos(an)*r, 64+Math.sin(an)*r) : g.moveTo(64+r, 64); }
+    g.fill();
+    g.strokeStyle = "rgba(10,5,28,.6)"; g.lineWidth = 1.2;
+    for (let i = 0; i < 5; i++) { const an = rnd(0, 6.28); g.beginPath();
+      g.moveTo(64+Math.cos(an)*18, 64+Math.sin(an)*18); g.lineTo(64+Math.cos(an+rnd(-.2,.2))*rnd(44,62), 64+Math.sin(an+rnd(-.2,.2))*rnd(44,62)); g.stroke(); }
+    return new THREE.CanvasTexture(c);
+  }
+  let holes, targets = [];
+  const hm = new THREE.Object3D();
+  function addHole(p) {
+    hm.position.set(p.x, p.y, 0.02); hm.rotation.z = rnd(0, 6.28); hm.scale.setScalar(rnd(0.19, 0.24)); hm.updateMatrix();
+    holes.setMatrixAt(holes.count++, hm.matrix); holes.instanceMatrix.needsUpdate = true;
+  }
+
+  // ===== two guns (+Z is forward) =====
+  const metal = new THREE.MeshStandardMaterial({ color: 0x3a3450, metalness: 0.55, roughness: 0.4 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x15111f, metalness: 0.3, roughness: 0.6 });
+  const MUZZLE = new THREE.Vector3(0, .17, 1.8);
+  function flashTexture() {
+    const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d");
+    const gr = g.createRadialGradient(64,64,0,64,64,60);
+    gr.addColorStop(0,"rgba(255,245,230,1)"); gr.addColorStop(.25,"rgba(255,196,138,.9)"); gr.addColorStop(.6,"rgba(255,79,163,.45)"); gr.addColorStop(1,"rgba(255,79,163,0)");
+    g.fillStyle = gr; g.fillRect(0,0,128,128); g.translate(64,64);
+    for (let i = 0; i < 7; i++) { g.rotate(rnd(0, 6.28)); g.fillStyle = "rgba(255,210,160,.85)";
+      g.beginPath(); g.moveTo(0,-3); g.lineTo(rnd(40,62),0); g.lineTo(0,3); g.fill(); }
+    return new THREE.CanvasTexture(c);
+  }
+  const flashTex = flashTexture();
+  function makeGun() {
+    const gun = new THREE.Group(), model = new THREE.Group(); gun.add(model); camera.add(gun);
+    const part = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x,y,z); m.rotation.x = rx; model.add(m); return m; };
+    part(new THREE.BoxGeometry(.34,.32,1.7), metal, 0, .18, .55);
+    part(new THREE.BoxGeometry(.3,.2,1.2), dark, 0, -.05, .35);
+    part(new THREE.BoxGeometry(.3,.85,.38), dark, 0, -.55, -.05, .25);
+    part(new THREE.BoxGeometry(.06,.2,.05), metal, 0, -.22, .25);
+    part(new THREE.BoxGeometry(.05,.07,.08), dark, 0, .4, -.22);
+    part(new THREE.BoxGeometry(.05,.07,.08), dark, 0, .4, 1.3);
+    part(new THREE.CylinderGeometry(.09,.09,.3,12), dark, 0, .17, 1.62).rotation.x = Math.PI / 2;
+    const aimDummy = new THREE.Object3D(); camera.add(aimDummy);
+    const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+    flash.visible = false; scene.add(flash);
+    const light = new THREE.PointLight(0xff7ab8, 0, 45, 1.6); scene.add(light);
+    return { gun, model, aimDummy, flash, light, aim: new THREE.Vector3(0, 1.25, 0), recoil: 0, flashT: 0 };
+  }
+  const guns = [makeGun(), makeGun()];
+
+  // ===== bullets =====
+  const UP = new THREE.Vector3(0, 1, 0), bullets = [], free = [];
+  const brass = new THREE.MeshStandardMaterial({ color: 0xffc48a, metalness: .8, roughness: .3, emissive: 0x663322 });
+  const trailMat = new THREE.MeshBasicMaterial({ color: 0xff7ab8, transparent: true, opacity: .6, blending: THREE.AdditiveBlending, depthWrite: false });
+  for (let i = 0; i < 120; i++) {
+    const g = new THREE.Group();
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,.22,8), brass);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(.05,.12,8), brass); tip.position.y = .17;
+    const tr = new THREE.Mesh(new THREE.CylinderGeometry(.03,0,1.8,6,1,true), trailMat); tr.position.y = -1;
+    g.add(b, tip, tr); g.visible = false; scene.add(g); free.push(g);
+  }
+
+  // ===== dust + sparks =====
+  const MAXP = 2600, pPos = new Float32Array(MAXP*3), pCol = new Float32Array(MAXP*3), pSize = new Float32Array(MAXP), pAlpha = new Float32Array(MAXP);
+  const pVel = new Float32Array(MAXP*3), pLife = new Float32Array(MAXP), pMax = new Float32Array(MAXP), pBase = new Float32Array(MAXP), pBA = new Float32Array(MAXP), pGrav = new Float32Array(MAXP), pGrow = new Float32Array(MAXP);
+  const pg = new THREE.BufferGeometry();
+  pg.setAttribute("position", new THREE.BufferAttribute(pPos, 3)); pg.setAttribute("pcolor", new THREE.BufferAttribute(pCol, 3));
+  pg.setAttribute("size", new THREE.BufferAttribute(pSize, 1)); pg.setAttribute("alpha", new THREE.BufferAttribute(pAlpha, 1));
+  const pMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { scale: { value: 500 } },
+    vertexShader: "attribute float size;attribute float alpha;attribute vec3 pcolor;uniform float scale;varying float vA;varying vec3 vC;void main(){vA=alpha;vC=pcolor;vec4 mv=modelViewMatrix*vec4(position,1.);gl_PointSize=size*scale/-mv.z;gl_Position=projectionMatrix*mv;}",
+    fragmentShader: "varying float vA;varying vec3 vC;void main(){float d=length(gl_PointCoord-.5);if(d>.5)discard;gl_FragColor=vec4(vC,vA*smoothstep(.5,.05,d));}" });
+  const points = new THREE.Points(pg, pMat); points.frustumCulled = false; points.renderOrder = 5; scene.add(points);
+  let pi = 0;
+  function emit(x, y, z, vx, vy, vz, life, size, r, g, b, alpha, grav, grow) {
+    const i = pi; pi = (pi + 1) % MAXP;
+    pPos.set([x,y,z], i*3); pVel.set([vx,vy,vz], i*3); pCol.set([r,g,b], i*3);
+    pLife[i] = pMax[i] = life; pBase[i] = size; pBA[i] = alpha; pGrav[i] = grav; pGrow[i] = grow;
+  }
+  function impact(p) {
+    addHole(p);
+    for (let k = 0; k < 4; k++) { const g = rnd(.62,.8);
+      emit(p.x, p.y, .06, rnd(-.8,.8), rnd(-.5,1), rnd(.4,2), rnd(.5,1.1), rnd(.25,.45), g*.9, g*.82, g, .5, -1.2, 1.8); }
+    for (let k = 0; k < 4; k++)
+      emit(p.x, p.y, .06, rnd(-4,4), rnd(-1,5), rnd(1,5), rnd(.18,.4), .07, 1, rnd(.4,.8), rnd(.45,.7), 1, -9, 0);
+  }
+  function updateParticles(dt) {
+    for (let i = 0; i < MAXP; i++) {
+      if (pLife[i] <= 0) { pAlpha[i] = 0; continue; }
+      pLife[i] -= dt; const t = Math.max(0, pLife[i] / pMax[i]), k = i*3;
+      pVel[k+1] += pGrav[i] * dt; const dr = Math.pow(.2, dt);
+      pVel[k] *= dr; pVel[k+1] *= dr; pVel[k+2] *= dr;
+      pPos[k] += pVel[k]*dt; pPos[k+1] += pVel[k+1]*dt; pPos[k+2] += pVel[k+2]*dt;
+      pAlpha[i] = pBA[i] * t; pSize[i] = pBase[i] * (1 + (1 - t) * pGrow[i]);
+    }
+    pg.attributes.position.needsUpdate = pg.attributes.alpha.needsUpdate = pg.attributes.size.needsUpdate = pg.attributes.pcolor.needsUpdate = true;
+  }
+
+  // ===== sound =====
+  const soundOn = localStorage.getItem("yn-sound-enabled") !== "false";
+  let AC = null, noiseBuf, lastSnd = 0;
+  function initAudio() {
+    if (AC) return; AC = new (window.AudioContext || window.webkitAudioContext)();
+    noiseBuf = AC.createBuffer(1, AC.sampleRate * .3, AC.sampleRate); const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random()*2-1) * Math.pow(1 - i/d.length, 3);
+  }
+  function resumeAudio() {
+    if (soundOn && AC && AC.state === "suspended") AC.resume().catch(() => {});
+  }
+  if (soundOn) { initAudio(); resumeAudio(); }
+  function bang() {
+    if (!soundOn || !AC) return; const n = AC.currentTime; if (n - lastSnd < .035) return; lastSnd = n;
+    const s = AC.createBufferSource(); s.buffer = noiseBuf; s.playbackRate.value = rnd(.8, 1.3);
+    const f = AC.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 2200;
+    const g = AC.createGain(); g.gain.value = .35; s.connect(f); f.connect(g); g.connect(AC.destination); s.start(n);
+    const o = AC.createOscillator(), og = AC.createGain();
+    o.frequency.setValueAtTime(150, n); o.frequency.exponentialRampToValueAtTime(40, n + .1);
+    og.gain.setValueAtTime(.5, n); og.gain.exponentialRampToValueAtTime(.001, n + .12);
+    o.connect(og); og.connect(AC.destination); o.start(n); o.stop(n + .13);
+  }
+  // metal shutter rattle while it rolls
+  function rattle(dur) {
+    if (!soundOn || !AC) return; const n = AC.currentTime;
+    const s = AC.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.playbackRate.value = 3;
+    const f = AC.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 900; f.Q.value = 1.2;
+    const g = AC.createGain(); g.gain.setValueAtTime(.0001, n); g.gain.exponentialRampToValueAtTime(.28, n + .15); g.gain.exponentialRampToValueAtTime(.0001, n + dur);
+    s.connect(f); f.connect(g); g.connect(AC.destination); s.start(n); s.stop(n + dur + .05);
+  }
+
+  // ===== shooting =====
+  const muzzleW = new THREE.Vector3(), tmpDir = new THREE.Vector3();
+  let fired = 0, t0 = 0, shake = 0, landed = 0, redirected = false, leaving = false, done = false;
+  let camY = .8, camZ = 22, baseZ = 22;
+  const muzzleOf = G => { G.model.updateWorldMatrix(true, false); muzzleW.copy(MUZZLE); return G.model.localToWorld(muzzleW); };
+
+  function fire(p) {
+    const G = guns[fired & 1];              // guns take turns
+    muzzleOf(G);
+    const g = free.pop(); if (!g) { addHole(p); landed++; return; }
+    const target = new THREE.Vector3(p.x, p.y, 0.02);
+    tmpDir.copy(target).sub(muzzleW).normalize(); g.quaternion.setFromUnitVectors(UP, tmpDir);
+    g.position.copy(muzzleW); g.visible = true;
+    bullets.push({ g, start: muzzleW.clone(), target, p, u: 0 });
+    G.aim.set(p.x, p.y, 0); G.flashT = 1; G.recoil = Math.min(G.recoil + .35, .5);
+    shake = Math.min(shake + .3, 1.2); bang();
+  }
+
+  function reset() {
+    holes.count = 0; fired = 0; landed = 0; redirected = false; guns.forEach(G => (G.recoil = 0));
+    for (let i = targets.length - 1; i > 0; i--) { const j = (Math.random() * (i+1)) | 0; [targets[i], targets[j]] = [targets[j], targets[i]]; }
+    t0 = performance.now() / 1000 + 0.25;
+  }
+
+  const clock = new THREE.Clock();
+  function resize() {
+    const w = innerWidth, h = innerHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+    baseZ = Math.max(22, 17 / (tanH * camera.aspect)); if (!leaving) camZ = baseZ;
+    const gx = Math.min(2.3, 5.8 * tanH * camera.aspect * .55), gy = -5.8 * tanH * .62;
+    guns[0].gun.position.set(-gx, gy, -5.8); guns[1].gun.position.set(gx, gy, -5.8);
+    pMat.uniforms.scale.value = h * renderer.getPixelRatio() / (2 * tanH);
+  }
+
+  function loop() {
+    const dt = Math.min(clock.getDelta(), .05), now = performance.now() / 1000;
+    if (!leaving) {
+      if (reduceMotion) { while (fired < targets.length) addHole(targets[fired++]); landed = fired; }
+      else {
+        const p = Math.min(1, Math.max(0, (now - t0) / DURATION));
+        const goal = Math.floor(targets.length * (.5 * p + .5 * p * p));
+        while (fired < goal) fire(targets[fired++]);
+      }
+    }
+    for (let i = bullets.length - 1; i >= 0; i--) {
+      const b = bullets[i]; b.u += dt / FLIGHT; b.g.position.lerpVectors(b.start, b.target, Math.min(b.u, 1));
+      if (b.u >= 1) { impact(b.p); landed++; b.g.visible = false; free.push(b.g); bullets.splice(i, 1); }
+    }
+    camera.updateMatrixWorld();
+    for (const G of guns) {
+      G.aimDummy.position.copy(G.gun.position); G.aimDummy.lookAt(G.aim);
+      G.gun.quaternion.slerp(G.aimDummy.quaternion, .6);
+      G.recoil *= Math.pow(.0005, dt); G.model.position.z = -G.recoil; G.model.rotation.x = -G.recoil * .22;
+      G.flashT = Math.max(0, G.flashT - dt * 22);
+      if (G.flashT > 0) { muzzleOf(G); G.flash.position.copy(muzzleW); G.flash.scale.setScalar(rnd(.9, 1.5) * G.flashT + .2);
+        G.flash.material.rotation = rnd(0, 6.28); G.flash.visible = true; G.light.position.copy(muzzleW).y += .3; }
+      else G.flash.visible = false;
+      G.light.intensity = G.flashT * 3;
+    }
+    shake *= Math.pow(.002, dt);
+    camera.position.set((Math.random()-.5) * shake * .06, camY + (Math.random()-.5) * shake * .06, camZ);
+    updateParticles(dt);
+    renderer.render(scene, camera);
+    if (!redirected && REDIRECT_URL && landed >= targets.length && targets.length) {
+      redirected = true; setTimeout(openShutter, 450);
+    }
+    if (!done) requestAnimationFrame(loop);
+  }
+
+  // ===== real shop-front opening: shutter rattles, jolts, rolls UP into the housing box, then the camera walks in =====
+  const frame = document.createElement("iframe");
+  frame.id = "home"; frame.tabIndex = -1; frame.setAttribute("aria-hidden", "true");
+  const homeReady = new Promise(res => { frame.onload = res; });
+  if (REDIRECT_URL) { frame.src = REDIRECT_URL + "#hold"; document.body.prepend(frame); }   // preloaded, animation paused
+
+  async function openShutter() {
+    if (leaving) return; leaving = true;
+    if (reduceMotion) { location.replace(REDIRECT_URL); return; }
+
+    // 1) the shutter rattles
+    rattle(.8);
+    await tween(650, q => { shutG.position.x = (Math.random() - .5) * .09 * (1 - q * .4); shutG.position.y = (Math.random() - .5) * .05; });
+    shutG.position.set(0, 0, 0);
+
+    // 2) page behind is ready, hole in the wall becomes see-through, shutter jolts down and rolls up
+    await Promise.race([homeReady, new Promise(r => setTimeout(r, 2500))]);
+    if (frame.contentWindow) frame.contentWindow.postMessage("play", "*");
+    scene.background = null;
+    rattle(2.4);
+    const y0 = guns.map(G => G.gun.position.y);
+    const gunsDown = tween(1300, q => { const e = ease(q); guns.forEach((G, i) => { G.gun.position.y = y0[i] - e * 6; }); });  // guns sink down
+    const lift = tween(2600, q => {
+      const d = q < .1 ? -.22 * Math.sin(q / .1 * Math.PI) : ease((q - .1) / .9) * (SH + .7);
+      shutG.position.y = d;
+      shutG.position.x = q < .92 ? (Math.random() - .5) * .035 : 0;
+      warmLight.intensity = 1.8 * clamp(q * 3);
+    });
+    await Promise.all([gunsDown, lift]);
+
+    // 3) walk through the opening until the page fills the screen
+    const zEnd = Math.max(6, Math.min(SH * .9 / (2 * tanH), .95 * OW / (2 * tanH * camera.aspect)));
+    const z0 = camZ, yA = camY, vg = document.getElementById("vignette");
+    vg.style.transition = "opacity 1.2s"; vg.style.opacity = 0;
+    await tween(1500, q => { const e = ease(q); camZ = z0 + (zEnd - z0) * e; camY = yA + (1.0 - yA) * e; });
+
+    // 4) clean up: only home.html is left
+    done = true; renderer.domElement.remove(); renderer.dispose(); vg.remove();
+    try { history.replaceState(null, "", REDIRECT_URL); } catch (e) {}
+  }
+
+  addEventListener("resize", resize);
+  addEventListener("pointerdown", () => {
+    if (soundOn) { initAudio(); resumeAudio(); }
+    if (targets.length && !leaving) reset();
+  });
+
+  const ready = document.fonts && document.fonts.load ? document.fonts.load('100px "Bebas Neue"', TEXT).catch(() => {}) : Promise.resolve();
+  ready.then(() => {
+    targets = computeTargets();
+    holes = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ map: holeTexture(), transparent: true, depthWrite: false, clippingPlanes: [clip] }), targets.length + 50);
+    holes.count = 0; holes.frustumCulled = false; holes.renderOrder = 1; shutG.add(holes);
+    resize(); reset(); loop();
+  });
+})();
+</script>
+</body>
+</html>

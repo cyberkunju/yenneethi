@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registration · YEN NEETHI 2K2VI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css">
+
+</head>
+<body data-page="registration">
+<main>
+  <div class="ghost" aria-hidden="true">JOIN</div>
+  <div class="wrap">
+    <div class="tag">YEN NEETHI 2K2VI</div>
+    <h1 class="big">REGISTRATION</h1>
+    <p class="lead" style="margin-top:18px">Register as an <b>Individual</b> for a single event, or as a <b>Group</b> chasing the Overall title. Individual entry is any <b>one</b> event with the team size that event needs. Group entry means <b>one</b> core track — Management or Technical, never both — General events are open to everyone. For the <b>Overall title</b>: <b>4 events</b> from your core track plus <b>3 General events</b> are mandatory, and only one team per event is allowed. Entry is ₹<span id="feeTxt"></span> per person.</p>
+
+    <div class="panel rulesbox" style="margin-top:24px">
+      <div class="tag">HOW REGISTRATION WORKS</div>
+      <ul>
+        <li><b>INDIVIDUAL</b> — one event only. Pick any single event; bring the team size that event needs.</li>
+        <li><b>GROUP (OVERALL)</b> — one team chasing the Overall title. Management and Technical are two different tracks and cannot be mixed. General events are common to both tracks.</li>
+        <li><b>OVERALL TITLE</b> — 4 events from your core track (Management or Technical) plus 3 General events are mandatory to qualify.</li>
+        <li><b>ONE TEAM PER EVENT</b> — a team registers only one squad for an event; multiple teams for the same event are not allowed.</li>
+      </ul>
+    </div>
+
+    <form id="f" novalidate>
+      <div class="modeseg" role="group" aria-label="Registration type">
+        <button type="button" id="modeInd" aria-pressed="false">INDIVIDUAL</button>
+        <button type="button" id="modeGrp" class="on" aria-pressed="true">GROUP</button>
+      </div>
+      <p class="modenote" id="modeNote"></p>
+      <h2 class="sh">1 · CHOOSE EVENTS</h2>
+      <div class="meter panel" aria-live="polite" style="padding:14px 22px">
+        <div><span id="mCount">0 EVENTS SELECTED</span><span id="mChamp"></span></div>
+        <div class="bar"><i id="mBar"></i></div>
+      </div>
+      <div class="locknote" id="lockNote" aria-live="polite"></div>
+      <div id="evs"></div>
+
+      <h2 class="sh">2 · COLLEGE &amp; TEAM LEADER</h2>
+      <div class="panel"><div class="fg">
+        <div class="full"><label class="f" for="college">COLLEGE NAME</label><input class="in" id="college" autocomplete="organization" placeholder="Your college"></div>
+        <div><label class="f" for="lname">TEAM LEADER NAME</label><input class="in" id="lname" autocomplete="name" placeholder="Full name"></div>
+        <div><label class="f" for="lphone">TEAM LEADER PHONE</label><input class="in" id="lphone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="10-digit mobile number"></div>
+        <div class="full"><label class="f" for="temail">TEAM EMAIL</label><input class="in" id="temail" type="email" autocomplete="email" placeholder="Email for all registration updates"></div>
+      </div></div>
+
+      <h2 class="sh">3 · EVENT MEMBERS</h2>
+      <div class="panel"><div id="memb"></div></div>
+
+      <h2 class="sh">4 · FEE</h2>
+      <div class="panel"><div class="sum">
+        <div><small>MEMBERS</small><b id="sP">0</b></div>
+        <div><small>RATE</small><b>₹<span id="sR"></span></b></div>
+        <div><small>EVENTS</small><b id="sE">0</b></div>
+        <div><small>TOTAL</small><b class="ok" id="sT"></b></div>
+      </div></div>
+
+      <div class="err" id="err" role="alert"></div>
+      <div class="acts"><button class="btn" type="submit">SUBMIT REGISTRATION</button></div>
+    </form>
+
+    <section class="panel" id="pay" aria-live="polite" style="display:none">
+      <div class="tag">STEP 5 · PAYMENT</div>
+      <h2 class="big" style="font-size:clamp(40px,7vw,80px)">SCAN &amp; PAY</h2>
+      <p class="lead" style="margin-top:18px;font-size:15px">Pay <b id="payShowAmt"></b> using the QR code below, then upload the payment screenshot.</p>
+      <div class="paygrid">
+        <img id="qr" src="assets/images/payment-qr.png" alt="Payment QR code"
+             onerror="this.outerHTML='<div class=&quot;qrsoon&quot;>QR CODE<br>COMING SOON</div>'">
+        <div>
+          <label class="f" for="shot">PAYMENT SCREENSHOT</label>
+          <input class="in" id="shot" type="file" accept="image/*">
+          <div id="shotPrev"></div>
+        </div>
+      </div>
+      <label class="paychk" for="paidChk">
+        <input type="checkbox" id="paidChk">
+        <span>I have paid the amount of <b id="payChkAmt"></b></span>
+      </label>
+      <div class="err" id="payErr" role="alert"></div>
+      <div class="acts"><button class="btn" type="button" id="confirmPay" disabled>CONFIRM PAYMENT</button></div>
+    </section>
+  </div>
+</main>
+<div id="popWrap">
+  <div class="pop" role="dialog" aria-modal="true" aria-labelledby="popTitle">
+    <div class="tag">REGISTRATION SUCCESSFUL</div>
+    <h2 id="popTitle">YOU'RE IN!</h2>
+    <p>Team ID: <b id="popRef"></b></p>
+    <p>Amount paid: <b id="popAmt"></b></p>
+    <div class="acts"><button class="btn" type="button" id="goHome">GO TO HOME</button></div>
+  </div>
+</div>
+<script src="js/events-data.js"></script>
+<script>
+(() => {
+  /* ===== BACKEND URL (python app.py running on this machine) ===== */
+  const API_URL = "http://localhost:5002/api/register";
+
+  const $ = id => document.getElementById(id), esc = s => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  // keep only digits, drop +91 / 0 prefix, max 10 digits
+  const clean10 = v => { let d = String(v).replace(/\D/g, ""); if (d.length > 10) d = d.replace(/^(91|0)/, ""); return d.slice(0, 10); };
+  const ph = v => clean10(v), okPh = v => /^[6-9]\d{9}$/.test(ph(v)), okMail = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+  const MSG_REQ = "This field is required", MSG_PH = "Enter a valid 10-digit mobile number (starts with 6-9)", MSG_MAIL = "Enter a valid email address";
+  const byId = id => YN.events.find(e => e.id === id);
+  const pre = new URLSearchParams(location.search).get("e");
+  const sel = new Set(YN.events.some(e => e.id === pre) ? [pre] : []);
+  let members = {};
+  let mode = sel.size === 1 ? "individual" : "group";   // arriving with one event picked -> Individual
+  const CORE_NEED = YN.championCore, GEN_NEED = YN.championGeneral;
+  $("feeTxt").textContent = $("sR").textContent = YN.fee;
+
+  function counts() { let m = 0, t = 0, g = 0; sel.forEach(id => { const e = byId(id); if (!e) return; if (e.track === "M") m++; else if (e.track === "T") t++; else g++; }); return { m, t, g }; }
+  function lockedTrack() { const c = counts(); if (c.m && c.t) return "MIXED"; return c.m ? "M" : c.t ? "T" : null; }
+  function blockReason(e) {
+    if (!e) return "INVALID";
+    if (mode !== "group") return null;
+    const lock = lockedTrack();
+    if ((e.track === "M" || e.track === "T") && lock && lock !== "MIXED" && e.track !== lock) return "LOCKED";
+    return null;
+  }
+
+  function renderEvents() {
+    $("evs").innerHTML = Object.values(YN.tracks).map(t => `<h3 class="trkh" id="trk-${t.code}">${t.name}</h3><div class="egrid">` +
+      YN.events.filter(e => e.track === t.code).map(e => `<label class="ev"><input type="checkbox" value="${e.id}" ${sel.has(e.id) ? "checked" : ""}>
+      <span class="evi"><small>${e.code}</small><b>${e.n}</b><i>${e.t}</i><em>${e.type.toUpperCase()} · ${e.cap}</em></span></label>`).join("") + `</div>`).join("");
+    refreshLocks();
+  }
+  function refreshLocks() {
+    const lock = lockedTrack();
+    $("evs").querySelectorAll("input[type=checkbox]").forEach(inp => {
+      const ev = byId(inp.value);
+      let r = blockReason(ev), tagText = null;
+      if (r) tagText = r === "LOCKED" ? "PICK ONE CORE TRACK" : r;
+      else if (lock === "MIXED" && (ev.track === "M" || ev.track === "T") && !inp.checked) { r = "MIXED"; tagText = "DESELECT OTHER TRACK"; }
+      inp.disabled = !!r;
+      const card = inp.closest(".ev");
+      card.classList.toggle("off", !!r);
+      let tag = card.querySelector(".blk");
+      if (r) { if (!tag) { tag = document.createElement("span"); tag.className = "blk"; card.querySelector(".evi").appendChild(tag); } tag.textContent = tagText; }
+      else if (tag) tag.remove();
+    });
+    const notes = [];
+    if (mode === "individual") notes.push("INDIVIDUAL ENTRY — PICK ANY ONE EVENT");
+    else if (lock === "MIXED") notes.push("MIXED TRACKS — DESELECT ONE TRACK (MANAGEMENT OR TECHNICAL)");
+    else if (lock === "M") notes.push("CORE TRACK: MANAGEMENT — DESELECT MANAGEMENT EVENTS TO SWITCH TO TECHNICAL");
+    else if (lock === "T") notes.push("CORE TRACK: TECHNICAL — DESELECT TECHNICAL EVENTS TO SWITCH TO MANAGEMENT");
+    else notes.push("PICK ONE CORE TRACK — MANAGEMENT OR TECHNICAL (NOT BOTH) · GENERAL IS OPEN TO ALL");
+    if (mode === "group") notes.push(sel.size === 1 ? "GROUP NEEDS MINIMUM 2 EVENTS — SELECT 1 MORE OR SWITCH TO INDIVIDUAL" : "GROUP NEEDS MINIMUM 2 EVENTS");
+    $("lockNote").textContent = notes.join(" · ");
+  }
+  const SINGLE_MSG = "Individual entry allows only ONE event — switch to Group for the Overall title.";
+  $("evs").addEventListener("change", e => {
+    if (mode === "individual" && e.target.checked && sel.size >= 1 && !sel.has(e.target.value)) {
+      e.target.checked = false; $("err").textContent = SINGLE_MSG; refreshLocks(); sum(); return;
+    }
+    if ($("err").textContent === SINGLE_MSG) $("err").textContent = "";
+    e.target.checked ? sel.add(e.target.value) : sel.delete(e.target.value); refreshLocks(); renderMembers(); sum();
+  });
+
+  function setMode(next, silent) {
+    mode = next;
+    $("modeInd").classList.toggle("on", mode === "individual");
+    $("modeGrp").classList.toggle("on", mode === "group");
+    $("modeInd").setAttribute("aria-pressed", mode === "individual");
+    $("modeGrp").setAttribute("aria-pressed", mode === "group");
+    $("modeNote").textContent = mode === "individual"
+      ? "Individual entry — pick any ONE event. Bring the team size that event needs."
+      : "Group entry — minimum 2 events (for a single event use Individual). One team chasing the Overall title. One core track only (Management or Technical, not both); General events are open to all.";
+    let dropped = 0;
+    if (mode === "individual") {
+      const first = [...sel][0];
+      [...sel].forEach(id => { if (id !== first) { sel.delete(id); dropped++; } });
+    }
+    renderEvents(); renderMembers(); sum();
+    if (!silent) $("err").textContent = dropped ? dropped + " event(s) removed — Individual entry allows only one event." : "";
+  }
+  $("modeInd").onclick = () => setMode("individual");
+  $("modeGrp").onclick = () => setMode("group");
+
+  function sum() {
+    const c = counts(), core = Math.max(c.m, c.t), n = sel.size;
+    if (mode === "individual") {
+      $("mCount").textContent = `${n} EVENT SELECTED`;
+      $("mChamp").textContent = n ? "INDIVIDUAL ENTRY ✓" : "PICK ONE EVENT";
+      $("mChamp").className = n ? "ok" : ""; $("mBar").style.width = n ? "100%" : "0%";
+    } else {
+      const coreLeft = Math.max(0, CORE_NEED - core), genLeft = Math.max(0, GEN_NEED - c.g);
+      const pct = (Math.min(core, CORE_NEED) / CORE_NEED + Math.min(c.g, GEN_NEED) / GEN_NEED) / 2 * 100;
+      $("mCount").textContent = `CORE ${core}/${CORE_NEED} · GENERAL ${c.g}/${GEN_NEED} · ${n} SELECTED`;
+      $("mChamp").textContent = (!coreLeft && !genLeft) ? "OVERALL ELIGIBLE ✓" : `NEED${coreLeft ? " " + coreLeft + " CORE" : ""}${coreLeft && genLeft ? " +" : ""}${genLeft ? " " + genLeft + " GENERAL" : ""}`;
+      $("mChamp").className = (!coreLeft && !genLeft) ? "ok" : ""; $("mBar").style.width = pct + "%";
+    }
+    $("sP").textContent = slotCount(); $("sE").textContent = n; $("sT").textContent = "₹" + slotCount() * YN.fee;
+  }
+  function slotCount() { let n = 0; Object.values(members).forEach(arr => { n += arr.length; }); return n; }
+  function syncMembers() {
+    sel.forEach(id => {
+      const e = byId(id);
+      if (!members[id]) members[id] = Array.from({ length: e.min }, () => ({ n: "", p: "", e: "" }));
+      while (members[id].length < e.min) members[id].push({ n: "", p: "", e: "" });
+      if (members[id].length > e.max) members[id].length = e.max;
+    });
+    Object.keys(members).forEach(id => { if (!sel.has(id)) delete members[id]; });
+  }
+  function renderMembers() {
+    syncMembers();
+    const list = YN.events.filter(e => sel.has(e.id));
+    if (!list.length) { $("memb").innerHTML = `<p class="memb-empty">Select at least one event above — member fields appear here automatically, one block per event.</p>`; return; }
+    $("memb").innerHTML = list.map(e => {
+      const arr = members[e.id];
+      const rows = arr.map((m, i) => `<div class="mrow"><span class="mn">${String(i + 1).padStart(2, "0")}</span>
+        <div><input class="in" data-ev="${e.id}" data-i="${i}" data-k="n" aria-label="${e.n} member ${i + 1} name" placeholder="Member ${i + 1} name" value="${esc(m.n)}"></div>
+        <div><input class="in" data-ev="${e.id}" data-i="${i}" data-k="p" type="tel" inputmode="numeric" aria-label="${e.n} member ${i + 1} phone" placeholder="Phone number" value="${esc(m.p)}"></div>
+        <div><input class="in" data-ev="${e.id}" data-i="${i}" data-k="e" type="email" aria-label="${e.n} member ${i + 1} email" placeholder="Email" value="${esc(m.e || "")}"></div></div>`).join("");
+      const stepper = e.min === e.max ? `` : `<div class="evb-step"><span>MEMBERS</span><button type="button" data-ev="${e.id}" data-d="-1" aria-label="One less member" ${arr.length <= e.min ? "disabled" : ""}>−</button><span>${arr.length}</span><button type="button" data-ev="${e.id}" data-d="1" aria-label="One more member" ${arr.length >= e.max ? "disabled" : ""}>+</button></div>`;
+      return `<div class="evblock"><div class="evb-head"><div><small>${e.code} · ${YN.tracks[e.track].name}</small><b>${e.n}</b></div>
+        <span class="evb-team">TEAM ${e.min === e.max ? "OF " + e.max : e.min + " TO " + e.max}</span></div>${stepper}${rows}</div>`;
+    }).join("");
+  }
+  $("memb").addEventListener("input", e => {
+    const t = e.target;
+    if (!t.dataset.ev) return;
+    if (t.dataset.k === "p") { const c = clean10(t.value); if (t.value !== c) t.value = c; }   // digits only
+    clearBad(t); members[t.dataset.ev][+t.dataset.i][t.dataset.k] = t.value; sum();
+  });
+  $("memb").addEventListener("click", e => {
+    const b = e.target.closest("button[data-ev]"); if (!b) return;
+    const ev = byId(b.dataset.ev), arr = members[b.dataset.ev], n = arr.length + (+b.dataset.d);
+    if (n < ev.min || n > ev.max) return;
+    while (arr.length < n) arr.push({ n: "", p: "", e: "" });
+    arr.length = n; renderMembers(); sum();
+  });
+  renderEvents(); setMode(mode, true); renderMembers(); sum();
+
+  /* ===== inline field errors (message shown right under the field) ===== */
+  function markBad(input, msg) {
+    input.classList.add("bad");
+    let m = input.nextElementSibling;
+    if (!m || !m.classList.contains("fmsg")) { m = document.createElement("div"); m.className = "fmsg"; input.after(m); }
+    m.textContent = msg;
+  }
+  function clearBad(input) {
+    input.classList.remove("bad");
+    const m = input.nextElementSibling;
+    if (m && m.classList.contains("fmsg")) m.remove();
+  }
+  function membInput(ev, i, k) { return document.querySelector(`#memb input[data-ev="${ev}"][data-i="${i}"][data-k="${k}"]`); }
+  ["college", "lname", "lphone", "temail"].forEach(id => $(id).addEventListener("input", () => {
+    if (id === "lphone") { const c = clean10($(id).value); if ($(id).value !== c) $(id).value = c; }   // digits only
+    clearBad($(id));
+  }));
+
+  let pending = null, saving = false, saved = false;
+  $("f").addEventListener("submit", e => {
+    e.preventDefault(); const er = [], v = id => $(id).value.trim();
+    document.querySelectorAll(".in.bad").forEach(clearBad);
+    if (!sel.size) er.push("Select at least one event.");
+    const cc = counts(), coreN = Math.max(cc.m, cc.t);
+    if (mode === "individual" && sel.size !== 1) er.push("Individual entry allows exactly one event.");
+    if (mode === "group" && sel.size === 1) er.push("Group entry needs at least 2 events. For a single event, switch to INDIVIDUAL above.");
+    if (mode === "group" && cc.m && cc.t) er.push("Pick only one core track — Management or Technical, not both.");
+    if (!v("college")) { markBad($("college"), MSG_REQ); er.push("Enter your college name."); }
+    if (!v("lname")) { markBad($("lname"), MSG_REQ); er.push("Enter the team leader's name."); }
+    if (!v("lphone")) { markBad($("lphone"), MSG_REQ); er.push("Enter the team leader's phone number."); }
+    else if (!okPh(v("lphone"))) { markBad($("lphone"), MSG_PH); er.push("Team leader phone must be a valid 10-digit number."); }
+    if (!v("temail")) { markBad($("temail"), MSG_REQ); er.push("Enter the team email."); }
+    else if (!okMail(v("temail"))) { markBad($("temail"), MSG_MAIL); er.push("Enter a valid team email."); }
+    const picked = YN.events.filter(x => sel.has(x.id));
+    let memberErrs = 0;
+    picked.forEach(ev => {
+      members[ev.id].forEach((m, i) => {
+        if (!m.n.trim()) { markBad(membInput(ev.id, i, "n"), MSG_REQ); memberErrs++; }
+        if (!m.p.trim()) { markBad(membInput(ev.id, i, "p"), MSG_REQ); memberErrs++; }
+        else if (!okPh(m.p)) { markBad(membInput(ev.id, i, "p"), MSG_PH); memberErrs++; }
+        if (!(m.e || "").trim()) { markBad(membInput(ev.id, i, "e"), MSG_REQ); memberErrs++; }
+        else if (!okMail(m.e.trim())) { markBad(membInput(ev.id, i, "e"), MSG_MAIL); memberErrs++; }
+      });
+    });
+    if (memberErrs) er.push("Fix the highlighted member fields (" + memberErrs + " problem" + (memberErrs > 1 ? "s" : "") + ").");
+    $("err").innerHTML = er.join("<br>");
+    if (er.length) {
+      const firstBad = document.querySelector(".in.bad");
+      (firstBad || $("err")).scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
+    }
+    const slots = slotCount(), total = slots * YN.fee;
+    const overall = mode === "group" && coreN >= CORE_NEED && cc.g >= GEN_NEED;
+    pending = {
+      college: v("college"), leader: v("lname"), phone: ph(v("lphone")), email: v("temail"),
+      mode, coreN, gen: cc.g, overall, total, slots, fee: YN.fee,
+      events: picked.map(x => ({ name: x.n, members: members[x.id].map(m => ({ name: m.n.trim(), phone: ph(m.p), email: (m.e || "").trim() })) }))
+    };
+    $("payShowAmt").textContent = $("payChkAmt").textContent = "₹" + total;
+    $("payErr").textContent = ""; $("shot").value = ""; $("shotPrev").innerHTML = ""; $("paidChk").checked = false; updConfirm();
+    $("pay").style.display = "block"; $("pay").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  /* ===== payment: CONFIRM enabled only when screenshot uploaded AND "paid" box ticked ===== */
+  function updConfirm() { $("confirmPay").disabled = saving || saved || !($("shot").files[0] && $("paidChk").checked); }
+  $("paidChk").addEventListener("change", () => { $("payErr").textContent = ""; updConfirm(); });
+  let shotURL = "";
+  $("shot").addEventListener("change", () => {
+    const f = $("shot").files[0];
+    $("payErr").textContent = "";
+    if (shotURL) URL.revokeObjectURL(shotURL);
+    if (!f) { $("shotPrev").innerHTML = ""; updConfirm(); return; }
+    if (!f.type.startsWith("image/")) { $("payErr").textContent = "Please upload an image file."; $("shot").value = ""; $("shotPrev").innerHTML = ""; updConfirm(); return; }
+    if (f.size > 8 * 1024 * 1024) { $("payErr").textContent = "Screenshot is too large (max 8 MB)."; $("shot").value = ""; $("shotPrev").innerHTML = ""; updConfirm(); return; }
+    shotURL = URL.createObjectURL(f);
+    const img = document.createElement("img"); img.alt = "Payment screenshot preview"; img.src = shotURL;
+    $("shotPrev").replaceChildren(img); updConfirm();
+  });
+
+  $("confirmPay").onclick = async () => {
+    const f = $("shot").files[0];
+    if (!pending || saving || saved) return;
+    if (!f) { $("payErr").textContent = "Upload the payment screenshot first."; return; }
+    if (!$("paidChk").checked) { $("payErr").textContent = "Tick the 'I have paid' box first."; return; }
+    saving = true; $("confirmPay").textContent = "SAVING..."; updConfirm(); $("payErr").textContent = "";
+    const fd = new FormData();
+    fd.append("data", JSON.stringify({ ...pending, paid: true }));
+    fd.append("screenshot", f);
+    try {
+      const res = await fetch(API_URL, { method: "POST", body: fd });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok || !out.ok) throw new Error(out.error || "Server error. Please try again.");
+      saved = true;
+      $("popRef").textContent = out.team_id; $("popAmt").textContent = "₹" + out.total;
+      $("popWrap").classList.add("show");
+    } catch (err) {
+      $("payErr").textContent = (err instanceof TypeError)
+        ? "Cannot reach the server. Make sure 'python app.py' is running and MySQL is started."
+        : err.message;
+    } finally {
+      saving = false; $("confirmPay").textContent = "CONFIRM PAYMENT"; updConfirm();
+    }
+  };
+  $("goHome").onclick = () => { location.href = "home.html"; };
+})();
+addEventListener("DOMContentLoaded", () => document.querySelectorAll("#yn-nav a[href^='#'],#yn-menu a[href^='#']")
+  .forEach(a => a.setAttribute("href", "home.html" + a.getAttribute("href"))));
+</script>
+<script src="js/site-audio.js"></script>
+<script src="js/nav.js" defer></script>
+<script src="js/footer.js" defer></script>
+<script src="js/transition.js"></script>
+</body>
+</html>
