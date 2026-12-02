@@ -106,7 +106,40 @@
   @keyframes viOgSpin { to { transform: rotate(360deg); } }
   @keyframes viOgPulse { 0%,100% { transform: scale(.92); opacity: .65; } 50% { transform: scale(1.12); opacity: 1; } }
 
-  /* ===== AAA CONTEXTUAL MOBILE TOUCH HUD ===== */
+  /* ===== FULLSCREEN BUTTONS (Title / Menu / Portrait Gate) & PANE CLOSE BUTTONS ===== */
+  .vi-pane-x, .vi-map-x {
+    position: absolute; top: 10px; right: 12px; z-index: 8;
+    padding: 5px 11px; border-radius: 999px; cursor: pointer;
+    background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.28);
+    color: #fff; font: 700 11px/1 "Barlow Condensed",Oswald,sans-serif; letter-spacing: 1.4px; text-transform: uppercase;
+  }
+  .vi-pane-x:active, .vi-map-x:active { background: #ff4fa3; color: #12081c; border-color: #fff; }
+  .vi-map-x { top: 8px; right: 10px; }
+
+  #vi-fs-float {
+    position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right));
+    z-index: 48; display: none; align-items: center; gap: 6px;
+    padding: 7px 14px; border-radius: 999px; cursor: pointer;
+    background: linear-gradient(90deg, rgba(255,58,136,.9), rgba(255,138,76,.9));
+    border: 1.5px solid rgba(255,255,255,.72); color: #12081c;
+    font: 800 12px/1 "Barlow Condensed",Oswald,sans-serif; letter-spacing: 1.6px; text-transform: uppercase;
+    box-shadow: 0 8px 24px rgba(255,68,140,.45); backdrop-filter: blur(8px);
+    -webkit-tap-highlight-color: transparent; transition: transform .12s, opacity .2s;
+  }
+  #vi-fs-float.show { display: inline-flex; }
+  #vi-fs-float:active { transform: scale(.94); }
+  #vi-fs-float svg { width: 15px; height: 15px; }
+
+  #vi-orient-gate .og-fs-btn {
+    position: relative; z-index: 2; margin-top: 20px; padding: 11px 22px; border-radius: 999px;
+    background: rgba(16,8,26,.55); border: 1.5px solid rgba(255,255,255,.78); color: #fff;
+    font: 800 13px/1 "Barlow Condensed",Oswald,sans-serif; letter-spacing: 2px; text-transform: uppercase;
+    display: inline-flex; align-items: center; gap: 8px; cursor: pointer; backdrop-filter: blur(8px);
+    box-shadow: 0 8px 26px rgba(60,0,40,.4);
+  }
+  #vi-orient-gate .og-fs-btn:active { background: #fff; color: #14081c; }
+
+  /* ===== AAA CONTEXTUAL MOBILE TOUCH HUD (STRICT ZERO-OVERLAP GEOMETRY) ===== */
   #vi-touch {
     position: fixed; inset: 0; z-index: 42; pointer-events: none;
     display: none; user-select: none; -webkit-user-select: none; touch-action: none;
@@ -114,123 +147,119 @@
   #vi-touch.active { display: block; }
   #vi-touch.hidden-ui { opacity: 0; pointer-events: none; visibility: hidden; }
 
-  /* Open camera look surface on right 60% of canvas */
+  /* Open camera look surface on center-right open canvas */
   #vt-look {
-    position: absolute; top: 0; right: 0; bottom: 0; left: 36%;
+    position: absolute; top: 0; right: 0; bottom: 0; left: 32%;
     pointer-events: auto; touch-action: none;
   }
 
-  /* Compact top-center micro utility strip (CAM, CHAR, MAP, PAUSE) */
+  /* Compact top-center micro utility strip (FULL, CAM, CHAR, MAP, PAUSE) */
   #vt-top {
-    position: absolute; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
-    display: flex; align-items: center; gap: 7px; pointer-events: auto; z-index: 4;
+    position: absolute; top: max(6px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 5px; pointer-events: auto; z-index: 5;
   }
   .vt-pill {
-    height: 32px; padding: 0 11px; border-radius: 999px;
-    background: rgba(14,16,28,.62); border: 1px solid rgba(255,255,255,.22);
-    color: rgba(255,255,255,.94); font: 800 11px/1 "Barlow Condensed",Oswald,sans-serif;
-    letter-spacing: 1.4px; text-transform: uppercase; backdrop-filter: blur(8px);
-    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    height: 27px; padding: 0 9px; border-radius: 999px;
+    background: rgba(14,16,28,.68); border: 1px solid rgba(255,255,255,.24);
+    color: rgba(255,255,255,.94); font: 800 10px/1 "Barlow Condensed",Oswald,sans-serif;
+    letter-spacing: 1.2px; text-transform: uppercase; backdrop-filter: blur(8px);
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
     touch-action: none; -webkit-tap-highlight-color: transparent;
     transition: transform .1s, background .12s, border-color .12s;
   }
-  .vt-pill:active, .vt-pill.on { background: rgba(255,79,163,.86); border-color: #fff; color: #12081c; transform: scale(.94); }
+  .vt-pill:active, .vt-pill.on { background: rgba(255,79,163,.9); border-color: #fff; color: #12081c; transform: scale(.94); }
+  #vt-full { border-color: rgba(255,126,178,.7); color: #ffd4e8; }
+  #vt-full.fs-on { background: rgba(74,222,128,.24); border-color: #4ade80; color: #bbf7d0; }
 
-  /* Left Control Zone: On-Foot Analog Thumbstick OR Driving Steering Pedals */
+  /* Left Control Zone: compact bottom-left joystick (104px) OR driving steering pads */
   #vt-left {
-    position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: max(18px, env(safe-area-inset-bottom));
+    position: absolute; left: max(12px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom));
     z-index: 4; pointer-events: none;
   }
   #vt-joy {
-    width: 124px; height: 124px; border-radius: 50%; position: relative;
-    background: radial-gradient(circle, rgba(255,255,255,.06) 0%, rgba(12,14,26,.46) 100%);
+    width: 104px; height: 104px; border-radius: 50%; position: relative;
+    background: radial-gradient(circle, rgba(255,255,255,.06) 0%, rgba(12,14,26,.48) 100%);
     border: 2px solid rgba(255,255,255,.26); backdrop-filter: blur(6px);
     pointer-events: auto; touch-action: none; transition: border-color .15s, box-shadow .15s;
   }
-  #vt-joy.sprint { border-color: #ff62a5; box-shadow: 0 0 22px rgba(255,79,163,.55); }
+  #vt-joy.sprint { border-color: #ff62a5; box-shadow: 0 0 20px rgba(255,79,163,.55); }
   #vt-joy-knob {
-    position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px;
+    position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px;
     border-radius: 50%; background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.92), rgba(210,220,245,.55));
-    border: 2px solid rgba(255,255,255,.85); box-shadow: 0 6px 18px rgba(0,0,0,.45);
+    border: 2px solid rgba(255,255,255,.85); box-shadow: 0 5px 14px rgba(0,0,0,.45);
     pointer-events: none; will-change: transform;
   }
   #vt-joy-lbl {
-    position: absolute; bottom: -16px; left: 0; right: 0; text-align: center;
-    font: 800 9px/1 "Barlow Condensed",Oswald,sans-serif; letter-spacing: 1.8px; color: rgba(255,255,255,.68);
+    position: absolute; bottom: -13px; left: 0; right: 0; text-align: center;
+    font: 800 8.5px/1 "Barlow Condensed",Oswald,sans-serif; letter-spacing: 1.5px; color: rgba(255,255,255,.62);
     text-transform: uppercase; pointer-events: none;
   }
 
-  #vt-steer { display: none; gap: 12px; pointer-events: auto; }
+  #vt-steer { display: none; gap: 10px; pointer-events: auto; }
   #vi-touch.mode-car #vt-joy { display: none; }
   #vi-touch.mode-car #vt-steer { display: flex; }
 
   .vt-pad {
-    width: 68px; height: 60px; border-radius: 16px;
-    background: rgba(14,16,28,.60); border: 1.5px solid rgba(255,255,255,.26);
-    color: #fff; font: 800 20px/1 Inter,sans-serif; backdrop-filter: blur(8px);
+    width: 62px; height: 52px; border-radius: 14px;
+    background: rgba(14,16,28,.64); border: 1.5px solid rgba(255,255,255,.28);
+    color: #fff; font: 800 18px/1 Inter,sans-serif; backdrop-filter: blur(8px);
     display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 2px;
     touch-action: none; transition: transform .08s, background .1s, border-color .1s;
   }
-  .vt-pad small { font: 800 9px/1 "Barlow Condensed",Oswald,sans-serif; letter-spacing: 1.3px; opacity: .78; }
-  .vt-pad.on { background: rgba(255,154,74,.82); border-color: #fff; color: #12081c; transform: scale(.93); }
+  .vt-pad small { font: 800 8.5px/1 "Barlow Condensed",Oswald,sans-serif; letter-spacing: 1.2px; opacity: .78; }
+  .vt-pad.on { background: rgba(255,154,74,.86); border-color: #fff; color: #12081c; transform: scale(.93); }
 
-  /* Right-Bottom Ergonomic Action Arc */
+  /* Right-Bottom Ergonomic Action Arc (strictly <= 148px tall so >= 85px gap below Top-Right HUD!) */
   #vt-right {
-    position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
+    position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom));
     z-index: 4; pointer-events: none;
   }
-  .vt-arc { position: relative; width: 210px; height: 174px; pointer-events: none; }
+  .vt-arc { position: relative; width: 188px; height: 146px; pointer-events: none; }
   #vi-touch.mode-car #vt-foot-arc { display: none; }
   #vi-touch.mode-foot #vt-car-arc { display: none; }
 
   .vt-btn {
     position: absolute; border-radius: 50%; pointer-events: auto; touch-action: none;
-    background: rgba(14,16,28,.62); border: 1.5px solid rgba(255,255,255,.28);
+    background: rgba(14,16,28,.66); border: 1.5px solid rgba(255,255,255,.28);
     color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-    font: 800 10px/1 "Barlow Condensed",Oswald,sans-serif; letter-spacing: 1.2px; text-transform: uppercase;
-    backdrop-filter: blur(8px); box-shadow: 0 6px 18px rgba(0,0,0,.38);
+    font: 800 9.5px/1 "Barlow Condensed",Oswald,sans-serif; letter-spacing: 1.1px; text-transform: uppercase;
+    backdrop-filter: blur(8px); box-shadow: 0 5px 16px rgba(0,0,0,.38);
     transition: transform .08s, background .12s, border-color .12s, opacity .18s;
     -webkit-tap-highlight-color: transparent;
   }
-  .vt-btn svg { width: 20px; height: 20px; pointer-events: none; }
-  .vt-btn.on { transform: scale(.92); background: rgba(255,255,255,.88); color: #12081c; border-color: #fff; }
+  .vt-btn svg { width: 18px; height: 18px; pointer-events: none; }
+  .vt-btn.on { transform: scale(.92); background: rgba(255,255,255,.9); color: #12081c; border-color: #fff; }
 
-  /* On-Foot ergonomic arc positions (clean spacing, zero cramping) */
-  #vt-fire  { right: 4px;  bottom: 8px;   width: 76px; height: 76px; border-color: rgba(255,95,148,.85); background: linear-gradient(145deg, rgba(255,58,136,.78), rgba(255,126,74,.74)); }
-  #vt-fire.on { background: #ff4fa3; color: #fff; box-shadow: 0 0 24px rgba(255,79,163,.75); }
-  #vt-aim   { right: 92px; bottom: 8px;   width: 52px; height: 52px; }
-  #vt-aim.on { background: rgba(56,220,255,.85); color: #09131d; border-color: #fff; }
-  #vt-jump  { right: 10px; bottom: 96px;  width: 52px; height: 52px; }
-  #vt-rel   { right: 74px; bottom: 76px;  width: 48px; height: 48px; }
-  #vt-wpn   { right: 154px; bottom: 12px; width: 52px; height: 52px; border-color: rgba(255,196,105,.6); }
-  #vt-enter { right: 136px; bottom: 76px; width: 54px; height: 54px; border-color: #ff9a4a; background: rgba(255,112,74,.78); opacity: 0; pointer-events: none; }
+  /* On-Foot ergonomic arc positions (clean spacing, fits 320px–430px phone heights with zero overlap!) */
+  #vt-fire  { right: 2px;   bottom: 4px;  width: 68px; height: 68px; border-color: rgba(255,95,148,.88); background: linear-gradient(145deg, rgba(255,58,136,.82), rgba(255,126,74,.78)); }
+  #vt-fire.on { background: #ff4fa3; color: #fff; box-shadow: 0 0 22px rgba(255,79,163,.75); }
+  #vt-aim   { right: 80px;  bottom: 4px;  width: 46px; height: 46px; }
+  #vt-aim.on { background: rgba(56,220,255,.88); color: #09131d; border-color: #fff; }
+  #vt-jump  { right: 8px;   bottom: 82px; width: 46px; height: 46px; }
+  #vt-rel   { right: 66px;  bottom: 64px; width: 44px; height: 44px; }
+  #vt-wpn   { right: 136px; bottom: 8px;  width: 46px; height: 46px; border-color: rgba(255,196,105,.68); }
+  #vt-enter { right: 122px; bottom: 64px; width: 48px; height: 48px; border-color: #ff9a4a; background: rgba(255,112,74,.84); opacity: 0; pointer-events: none; }
   #vt-enter.near { opacity: 1; pointer-events: auto; animation: viCarPulse 1.5s ease-in-out infinite; }
-  @keyframes viCarPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(255,154,74,.65); } 50% { box-shadow: 0 0 0 10px rgba(255,154,74,0); } }
+  @keyframes viCarPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(255,154,74,.65); } 50% { box-shadow: 0 0 0 9px rgba(255,154,74,0); } }
 
-  /* Driving ergonomic pedals + nitro/drift/exit */
-  #vt-gas   { right: 4px;   bottom: 8px;   width: 66px; height: 84px; border-radius: 18px; border-color: rgba(74,222,128,.72); background: rgba(22,82,54,.68); }
+  /* Driving ergonomic pedals + nitro/drift/exit (compact 188x146 footprint, zero HUD collision) */
+  #vt-gas   { right: 2px;   bottom: 4px;   width: 58px; height: 74px; border-radius: 16px; border-color: rgba(74,222,128,.75); background: rgba(22,82,54,.72); }
   #vt-gas.on { background: #4ade80; color: #091d12; }
-  #vt-brk   { right: 80px;  bottom: 8px;   width: 58px; height: 68px; border-radius: 16px; border-color: rgba(255,95,120,.72); background: rgba(98,22,36,.68); }
+  #vt-brk   { right: 70px;  bottom: 4px;   width: 52px; height: 60px; border-radius: 14px; border-color: rgba(255,95,120,.75); background: rgba(98,22,36,.72); }
   #vt-brk.on { background: #ff4d6d; color: #fff; }
-  #vt-nitro { right: 6px;   bottom: 102px; width: 54px; height: 54px; border-color: rgba(255,160,72,.82); background: rgba(255,104,58,.66); }
-  #vt-nitro.on { background: #ff9a4a; color: #160a10; box-shadow: 0 0 20px rgba(255,154,74,.75); }
-  #vt-drift { right: 72px;  bottom: 88px;  width: 52px; height: 52px; }
-  #vt-exit  { right: 148px; bottom: 12px;  width: 52px; height: 52px; border-color: rgba(255,255,255,.45); }
-  #vt-horn  { right: 148px; bottom: 74px;  width: 44px; height: 44px; }
-  #vt-radio { right: 134px; bottom: 126px; width: 44px; height: 44px; }
+  #vt-nitro { right: 4px;   bottom: 86px;  width: 48px; height: 48px; border-color: rgba(255,160,72,.85); background: rgba(255,104,58,.72); }
+  #vt-nitro.on { background: #ff9a4a; color: #160a10; box-shadow: 0 0 18px rgba(255,154,74,.75); }
+  #vt-drift { right: 64px;  bottom: 74px;  width: 46px; height: 46px; }
+  #vt-exit  { right: 132px; bottom: 8px;   width: 46px; height: 46px; border-color: rgba(255,255,255,.45); }
+  #vt-horn  { right: 132px; bottom: 62px;  width: 40px; height: 40px; }
+  #vt-radio { right: 120px; bottom: 108px; width: 38px; height: 38px; }
 
-  /* Mobile landscape HUD polish (keeps bars, minimap, weapon, and menu crisp on 375–430px tall phone screens) */
-  @media (max-height: 520px), (pointer: coarse) {
-    #vi-mini { width: 132px !important; height: 88px !important; left: 12px !important; top: 44px !important; bottom: auto !important; }
-    #vi-bars { top: 8px !important; left: 12px !important; transform: scale(.82); transform-origin: top left; }
-    #vi-tr   { top: 8px !important; right: 12px !important; transform: scale(.84); transform-origin: top right; }
-    #vi-sub  { bottom: 10px !important; font-size: 13px !important; max-width: 56vw !important; }
-    #vi-area { right: 16px !important; bottom: 196px !important; transform: scale(.78); transform-origin: bottom right; }
-    #vx-veh  { right: 16px !important; bottom: 196px !important; transform: scale(.72); transform-origin: bottom right; }
-    #vi-menu .rail { width: 205px !important; padding: 14px 12px !important; }
-    #vi-menu .rail li { padding: 7px 10px !important; font-size: 13px !important; }
-    #vi-title-art { right: 18px !important; bottom: 38px !important; transform: scale(.78); transform-origin: bottom right; }
-    #vi-fps-badge { top: 8px !important; left: auto !important; right: 180px !important; }
+  /* Mobile banner / radio / vehicle name positions: strictly stacked with zero overlap! */
+  @media (max-height: 540px), (pointer: coarse) {
+    #vx-radio { top: 38px !important; transform: translateX(-50%) scale(.74) !important; transform-origin: top center !important; }
+    #vx-veh   { right: auto !important; left: 50% !important; bottom: auto !important; top: 76px !important; transform: translateX(-50%) scale(.70) !important; transform-origin: top center !important; text-align: center !important; }
+    #vi-fps-badge { top: 38px !important; left: 50% !important; transform: translateX(-50%) scale(.82) !important; }
+    #vi-savetoast { right: 14px !important; bottom: auto !important; top: 82px !important; transform: scale(.82) !important; transform-origin: top right !important; }
   }`;
   document.head.appendChild(css);
 
@@ -254,9 +283,56 @@
       </svg>
     </div>
     <h2>Rotate to Landscape</h2>
-    <p>Turn your device sideways to enter Neon Coast in full-screen widescreen. The game starts automatically once rotated.</p>
-    <div class="og-foot">YEN NEETHI 2K2VI · AUTO-LAUNCH ON LANDSCAPE</div>`;
+    <p>Turn your device sideways to enter Neon Coast in full-screen widescreen.</p>
+    <button class="og-fs-btn" id="vi-og-fs" type="button">⛶ Enter Fullscreen Landscape</button>
+    <div class="og-foot">YEN NEETHI 2K2VI · LANDSCAPE WIDESCREEN</div>`;
   document.body.appendChild(gate);
+
+  /* ---------- 2b. Floating Browser Fullscreen Toggle (Title Screen & Pause Menu) ---------- */
+  const fsFloat = document.createElement('button');
+  fsFloat.id = 'vi-fs-float';
+  fsFloat.type = 'button';
+  fsFloat.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg><span>Fullscreen</span>`;
+  document.body.appendChild(fsFloat);
+
+  function isFullscreenNow() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+  }
+  async function toggleFullscreen(forceEnter) {
+    const el = document.documentElement;
+    try {
+      if (!forceEnter && isFullscreenNow()) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
+      } else {
+        const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+        if (req) await req.call(el, { navigationUI: 'hide' }).catch(() => req.call(el));
+        if (screen.orientation && screen.orientation.lock) {
+          await screen.orientation.lock('landscape').catch(() => {});
+        }
+      }
+    } catch (e) {}
+    setTimeout(() => {
+      syncFullscreenUI();
+      updateOrientation();
+      window.scrollTo(0, 0);
+    }, 120);
+  }
+  function syncFullscreenUI() {
+    const onFs = isFullscreenNow();
+    const sp = fsFloat.querySelector('span');
+    if (sp) sp.textContent = onFs ? 'Exit Full' : 'Fullscreen';
+    const vtFull = document.getElementById('vt-full');
+    if (vtFull) {
+      vtFull.classList.toggle('fs-on', onFs);
+      vtFull.textContent = onFs ? 'EXIT FS' : 'FULL';
+    }
+  }
+  fsFloat.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); toggleFullscreen(false); });
+  const ogFsBtn = document.getElementById('vi-og-fs');
+  if (ogFsBtn) ogFsBtn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); toggleFullscreen(true); });
+  document.addEventListener('fullscreenchange', syncFullscreenUI);
+  document.addEventListener('webkitfullscreenchange', syncFullscreenUI);
 
   /* ---------- 3. Contextual Mobile Touch HUD DOM ---------- */
   const touchRoot = document.createElement('div');
@@ -265,8 +341,9 @@
   touchRoot.innerHTML = `
     <div id="vt-look"></div>
     <div id="vt-top">
+      <button class="vt-pill" id="vt-full" type="button">FULL</button>
       <button class="vt-pill" id="vt-cam" type="button">CAM</button>
-      <button class="vt-pill" id="vt-char" type="button">SWITCH</button>
+      <button class="vt-pill" id="vt-char" type="button">CHAR</button>
       <button class="vt-pill" id="vt-map" type="button">MAP</button>
       <button class="vt-pill" id="vt-pause" type="button">PAUSE</button>
     </div>
@@ -311,6 +388,7 @@
     const touchOn = isTouchDevice();
     touchRoot.classList.toggle('active', touchOn && !needGate);
     document.body.classList.toggle('vi-mobile', touchOn);
+    if (touchOn) document.body.classList.add('touch-enabled');
 
     if (needGate && !gated) {
       gated = true;
@@ -333,33 +411,15 @@
         ren.setSize(window.innerWidth, window.innerHeight);
         if (window.__viWorld && __viWorld.sizeComposer) __viWorld.sizeComposer();
       }
-      // Auto-resume if player rotated mid-game, or auto-launch cleanly if they started in portrait!
+      // Auto-resume ONLY if player was already playing mid-game before rotating to portrait.
+      // If on the starting/title screen, keep the Title Starting Screen visible so mobile users can pick Lucy/Jason, open Settings, Load Game, or tap Play!
       if (wasPlayingBeforePortrait) {
         wasPlayingBeforePortrait = false;
         if (typeof on !== 'undefined') on = true;
         const menuEl = document.getElementById('vi-menu');
         if (menuEl) menuEl.classList.remove('open');
-      } else if (wasGatedBeforeStart) {
-        wasGatedBeforeStart = false;
-        const tryAutoStart = () => {
-          if (window.__viBoot && !__viBoot.isReady()) {
-            window.addEventListener('vi-boot-ready', () => {
-              const hs = window.__viHud ? __viHud.state : { started: true };
-              if (!hs.started && !gated) {
-                const playLi = document.querySelector('#vi-menu li[data-id="play"], #vi-menu li[data-id="continue"]');
-                if (playLi) playLi.click();
-              }
-            }, { once: true });
-          } else {
-            const hs = window.__viHud ? __viHud.state : { started: true };
-            if (!hs.started && !gated) {
-              const playLi = document.querySelector('#vi-menu li[data-id="play"], #vi-menu li[data-id="continue"]');
-              if (playLi) playLi.click();
-            }
-          }
-        };
-        setTimeout(tryAutoStart, 320);
       }
+      wasGatedBeforeStart = false;
     }
   }
 
@@ -544,6 +604,7 @@
   tapBtn('vt-radio', () => { try { if (window.__viceGame && __viceGame.tuneRadio) __viceGame.tuneRadio(1); } catch (e) {} });
 
   // Top micro utility bar
+  tapBtn('vt-full', () => { toggleFullscreen(false); });
   tapBtn('vt-cam', () => { try { if (typeof toggleCameraMode === 'function') toggleCameraMode(); } catch (e) {} });
   tapBtn('vt-char', () => {
     if (!window.__viChar || S.inCar) return;
@@ -562,6 +623,11 @@
     if (prev) { try { prev(dt, tt); } catch (e) { console.warn(e); } }
     try {
       const hs = window.__viHud ? __viHud.state : { started: true, menuOpen: false, mapOpen: false };
+      const bootReady = !window.__viBoot || __viBoot.isReady();
+      const menuEl = document.getElementById('vi-menu');
+      const paneOpen = !!(menuEl && menuEl.querySelector('.pane.show'));
+      // Show floating Fullscreen pill on Title Screen (and Pause menu when no pane is covering top-right)
+      fsFloat.classList.toggle('show', bootReady && !gated && hs.menuOpen && !paneOpen && !hs.mapOpen);
       const hideHud = gated || !hs.started || hs.menuOpen || hs.mapOpen || !!window.__viFateActive;
       touchRoot.classList.toggle('hidden-ui', hideHud);
       if (hideHud) return;
@@ -586,6 +652,8 @@
     isTouchDevice,
     isPortrait: isPortraitNow,
     isGated: () => gated,
+    isFullscreen: isFullscreenNow,
+    toggleFullscreen,
     updateOrientation
   };
 })();

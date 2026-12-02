@@ -285,7 +285,7 @@
     <div class="rail">${LOGO}<ul></ul>
       <div class="foot">YEN NEETHI 2K2VI · Neon Coast<br>Open-world event experience</div></div>
     <div id="vi-title-art"><div class="k">YEN NEETHI presents</div><div class="w">2K2<em>VI</em></div><div class="p">Press Enter to play</div><div class="who">Playing as <b>LUCY</b></div></div>
-    <div class="pane" data-p="help"><div class="vi-h">Help · Controls</div><div class="vi-rows">
+    <div class="pane" data-p="help"><button class="vi-pane-x" type="button">✕ Close</button><div class="vi-h">Help · Controls</div><div class="vi-rows">
       <div>Move</div><div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk / drive · <kbd>Shift</kbd> sprint / nitro</div>
       <div>Look</div><div>Mouse · <kbd>C</kbd> change camera</div>
       <div>Vehicle</div><div><kbd>F</kbd> enter / exit any car · <kbd>Space</kbd> handbrake / drift · <kbd>H</kbd> horn</div>
@@ -296,10 +296,10 @@
       <div>Map &amp; HUD</div><div><kbd>M</kbd> map · <kbd>Tab</kbd> hold to show stats · <kbd>Z</kbd> minimap zoom</div>
       <div>Pause</div><div><kbd>Esc</kbd> pause menu · <kbd>P</kbd> leave Photo Studio</div>
     </div></div>
-    <div class="pane" data-p="char"><div class="vi-h">Character</div><div class="vi-chars"></div></div>
-    <div class="pane" data-p="settings"><div class="vi-h">Settings</div><div class="vi-set"></div></div>
-    <div class="pane" data-p="game"><div class="vi-h">Game</div><div class="vi-set" data-g></div></div>
-    <div class="pane" data-p="saves"><div class="vi-h" data-sv-h>Save &amp; Load</div><div class="vi-set" data-sv></div></div>
+    <div class="pane" data-p="char"><button class="vi-pane-x" type="button">✕ Close</button><div class="vi-h">Character</div><div class="vi-chars"></div></div>
+    <div class="pane" data-p="settings"><button class="vi-pane-x" type="button">✕ Close</button><div class="vi-h">Settings</div><div class="vi-set"></div></div>
+    <div class="pane" data-p="game"><button class="vi-pane-x" type="button">✕ Close</button><div class="vi-h">Game</div><div class="vi-set" data-g></div></div>
+    <div class="pane" data-p="saves"><button class="vi-pane-x" type="button">✕ Close</button><div class="vi-h" data-sv-h>Save &amp; Load</div><div class="vi-set" data-sv></div></div>
     <div class="legend"><span>Select<span class="vi-key sq">⏎</span></span><span>Back<span class="vi-key sq">Esc</span></span></div>
   </div>`);
   document.body.appendChild(menu);
@@ -439,6 +439,7 @@
   menuUl.addEventListener('mousemove', e => { const li = e.target.closest('li'); if (!li) return; const i = [...menuUl.children].indexOf(li); if (i !== menuSel) { menuSel = i; renderMenu(); } });
   menuUl.addEventListener('click', e => { const li = e.target.closest('li'); if (li) activate(li.dataset.id); });
   menu.addEventListener('click', e => {
+    if (e.target.closest('.vi-pane-x')) { pane = null; renderMenu(); return; }
     const row = e.target.closest('.row'); if (!row) return;
     const i = +row.dataset.i;
     if (pane === 'settings') { paneSel = i; changeSetting(i, e.target.textContent === '‹' ? -1 : 1); }
@@ -451,7 +452,7 @@
   /* ---------- Full map ---------- */
   const mapEl = h(`<div id="vi-map">
     <canvas></canvas><div class="reticle"></div><div class="tipbox"></div>
-    <div class="hdr"><span class="bump">Q</span><span class="tab" data-t="crew">Jason &amp; Lucy</span><span class="tab on" data-t="map">Map</span><span class="tab" data-t="brief">Brief</span><span class="tab" data-t="progress">Progress</span><span class="bump">E</span></div>
+    <div class="hdr"><span class="bump">Q</span><span class="tab" data-t="crew">Jason &amp; Lucy</span><span class="tab on" data-t="map">Map</span><span class="tab" data-t="brief">Brief</span><span class="tab" data-t="progress">Progress</span><span class="bump">E</span><button class="vi-map-x" type="button">✕ Close</button></div>
     <div class="clock"></div><div class="cash"></div>
     <div class="rail"></div>
     <div class="pane-x" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);min-width:min(520px,86vw);display:none;background:rgba(22,26,40,.94);border-radius:12px;padding:22px 26px;box-shadow:0 20px 60px rgba(0,0,0,.5)"></div>
@@ -491,6 +492,8 @@
     if (t === 'crew') paneX.innerHTML = `<div class="vi-h" style="font-size:26px">Jason &amp; Lucy</div><div style="font:500 14px/1.6 Inter,sans-serif;color:rgba(255,255,255,.85)">Two locals, one red Ferrari, and the biggest night of YEN NEETHI 2K2VI. Lucy runs the plan, Jason runs the car.</div>`;
   }
   mapEl.querySelectorAll('.tab').forEach(t => t.addEventListener('click', e => { e.stopPropagation(); setTab(t.dataset.t); }));
+  const mapCloseBtn = $('.vi-map-x', mapEl);
+  if (mapCloseBtn) mapCloseBtn.addEventListener('click', e => { e.stopPropagation(); closeMap(); });
   const TABS = ['crew', 'map', 'brief', 'progress'];
   const m2w = (mx, my) => ({ x: MV.cx + (mx - innerWidth / 2) / MV.z, z: MV.cz + (my - innerHeight / 2) / MV.z });
   const w2s = (x, z) => ({ x: innerWidth / 2 + (x - MV.cx) * MV.z, y: innerHeight / 2 + (z - MV.cz) * MV.z });
