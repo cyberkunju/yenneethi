@@ -355,7 +355,18 @@
   });
   // Port of Vice: apron, warehouses, containers, cranes, harbour water
   const PX0 = 336, PX1 = 606, HARB = 560;
-  const conc = (() => { const ld = (s, srgb) => { const t = TL.load(`assets/textures/pbr/concrete_floor_02_${s}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set((PX1 - PX0) / 8, 900 / 8); t.anisotropy = aniso; if (srgb) t.encoding = THREE.sRGBEncoding; return t; }; return { map: ld('Diffuse', true), normalMap: ld('nor_gl'), roughnessMap: ld('Rough') }; })();
+  const conc = (() => {
+    const capC = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || !/NVIDIA|GeForce|RTX|GTX|Radeon RX|Radeon Pro|Intel Arc|Apple M[1-9]/i.test((window.__viPerf && __viPerf.gpuStr) || '');
+    const ld = (s, srgb) => {
+      const t = TL.load(`assets/textures/pbr/concrete_floor_02_${s}.jpg`, tex => {
+        if (capC && tex.image && (tex.image.width > 512 || tex.image.height > 512)) {
+          try { const c2 = document.createElement('canvas'); c2.width = 512; c2.height = 512; const g2 = c2.getContext('2d'); g2.imageSmoothingEnabled = true; g2.imageSmoothingQuality = 'high'; g2.drawImage(tex.image, 0, 0, 512, 512); tex.image = c2; tex.needsUpdate = true; } catch (e) {}
+        }
+      });
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set((PX1 - PX0) / 8, 900 / 8); t.anisotropy = aniso; if (srgb) t.encoding = THREE.sRGBEncoding; return t;
+    };
+    return { map: ld('Diffuse', true), normalMap: ld('nor_gl'), roughnessMap: ld('Rough') };
+  })();
   const apron = new THREE.Mesh(new THREE.PlaneGeometry(HARB - PX0, 900).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial(Object.assign({ roughness: 1, metalness: 0, color: lin(0xa6a29c), polygonOffset: true, polygonOffsetFactor: -1 }, conc)));
   apron.position.set((PX0 + HARB) / 2, 0.03, -150); apron.receiveShadow = true; scene.add(apron);
   MAPX.apron.push([PX0, -600, HARB, 300]);

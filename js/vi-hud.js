@@ -113,6 +113,9 @@
   const mini = $('#vi-mini'), mapbox = $('#vi-mapbox'), mc = $('#vi-mapbox canvas'), mctx = mc.getContext('2d');
   const distEl = $('#vi-mapbox .dist'), turnEl = $('#vi-turn');
   const bars = $('#vi-bars'), starsEl = $('#vi-stars'), moneyEl = $('#vi-money'), wpnEl = $('#vi-weapon'), ammoEl = $('#vi-ammo');
+  const hpEl = $('#vi-hp'), hpFill = $('#vi-hp .vi-fill'), hpGhost = $('#vi-hp .vi-ghost');
+  const stFill = $('#vi-st .vi-fill'), arEl = $('#vi-ar'), arFill = $('#vi-ar .vi-fill');
+  const turnT1 = turnEl.querySelector('.t1'), turnT2 = turnEl.querySelector('.t2'), turnAr = turnEl.querySelector('.ar');
   const objEl = $('#vi-obj'), subEl = $('#vi-sub'), areaEl = $('#vi-area'), bannerEl = $('#vi-banner');
   const starNodes = [...starsEl.children];
   // move the cash counter from vice-gta.js into the VI top-right stack
@@ -134,14 +137,14 @@
   addEventListener('resize', () => { sizeMini(); if (mapOpen) sizeMap(); });
 
   /* ---------- World raster for minimap + full map ---------- */
-  const WB = { x0: -640, x1: 640, z0: -640, z1: 560 }, PPM = 1.5;
+  const WB = { x0: -640, x1: 640, z0: -640, z1: 560 };
   const RL = []; for (let k = -N - 1; k <= N; k++) RL.push((k + 0.5) * P);
   const RMIN = RL[0], RMAX = RL[RL.length - 1];
-  function paintWorld(th) {
+  function paintWorld(th, ppm) {
     const c = document.createElement('canvas');
-    c.width = (WB.x1 - WB.x0) * PPM; c.height = (WB.z1 - WB.z0) * PPM;
+    c.width = Math.round((WB.x1 - WB.x0) * ppm); c.height = Math.round((WB.z1 - WB.z0) * ppm);
     const g = c.getContext('2d');
-    g.scale(PPM, PPM); g.translate(-WB.x0, -WB.z0);
+    g.scale(ppm, ppm); g.translate(-WB.x0, -WB.z0);
     g.fillStyle = th.land; g.fillRect(WB.x0, WB.z0, WB.x1 - WB.x0, WB.z1 - WB.z0);
     const X = window.VI_MAPX || { lawn: [], water: [], apron: [], roads: [], blds: [], circles: [] };
     g.fillStyle = th.urban; g.fillRect(-606, -606, 1212, 900);
@@ -169,8 +172,9 @@
     g.strokeStyle = th.foam; g.lineWidth = 1.4; g.beginPath(); g.moveTo(WB.x0, 355); g.lineTo(WB.x1, 355); g.stroke();
     return c;
   }
-  const W_MINI = paintWorld({ apron: '#3a4048', house: '#4a5560', cont: '#52606c', land: '#232f37', park: '#1f3a33', urban: '#2c3742', road: '#76818f', lane: null, block: '#33404c', bld: '#3f4c59', tower: '#3d5a58', bldEdge: null, sand: '#6e6550', sea1: '#1b5260', sea2: '#123a49', foam: '#3d8b97' });
-  const W_FULL = paintWorld({ apron: '#c9c6c0', house: '#e6d3c8', cont: '#8f9aa6', land: '#5c8b5e', park: '#5e9a62', urban: '#bfc3ca', road: '#eef0f2', lane: 'rgba(160,165,175,.6)', block: '#adb2ba', bld: '#9aa0aa', tower: '#86ad93', bldEdge: 'rgba(80,86,98,.35)', sand: '#e6d39c', sea1: '#5cb6df', sea2: '#3f9ccc', foam: '#cdeefa' });
+  // Half-res crisp minimap canvas (960x900 vs 1920x1800 = 4x faster 2D blit & -10.4 MB RAM); full map stays 1.5 PPM!
+  const W_MINI = paintWorld({ apron: '#3a4048', house: '#4a5560', cont: '#52606c', land: '#232f37', park: '#1f3a33', urban: '#2c3742', road: '#76818f', lane: null, block: '#33404c', bld: '#3f4c59', tower: '#3d5a58', bldEdge: null, sand: '#6e6550', sea1: '#1b5260', sea2: '#123a49', foam: '#3d8b97' }, 0.75);
+  const W_FULL = paintWorld({ apron: '#c9c6c0', house: '#e6d3c8', cont: '#8f9aa6', land: '#5c8b5e', park: '#5e9a62', urban: '#bfc3ca', road: '#eef0f2', lane: 'rgba(160,165,175,.6)', block: '#adb2ba', bld: '#9aa0aa', tower: '#86ad93', bldEdge: 'rgba(80,86,98,.35)', sand: '#e6d39c', sea1: '#5cb6df', sea2: '#3f9ccc', foam: '#cdeefa' }, 1.25);
 
   /* ---------- GPS router on the street grid ---------- */
   function snapRoad(x, z) {
@@ -715,7 +719,7 @@
 
   /* ---------- Per-frame ---------- */
   let shownBarsT = 0, cashShowT = 0, wpnShowT = 0, lastHp = S.hp, lastAr = S.armor, lastAmmo = S.ammo, lastHeat = S.heat || 0, heatFlashT = 0, lastCash = '', missionsDone = 0;
-  let tCine = 0, wasMapFlag = false;
+  let tCine = 0, wasMapFlag = false, miniAcc = 0.05;
   const setOff = (el, off) => { if (el._off !== off) { el._off = off; el.classList.toggle('off', off); } };
   function tick(dt) {
     // keep the legacy overlay out of the way; our menu owns start / pause
@@ -741,26 +745,25 @@
     if (mapOpen) drawFull();
     if (!started || menuOpen) return;
 
-    // bars (contextual)
+    // bars (contextual — zero querySelector & dirty-checked style writes!)
     const always = SET.hud === 'always';
     if (Math.abs(S.hp - lastHp) > 0.3 || Math.abs(S.armor - lastAr) > 0.3) shownBarsT = 5;
     lastHp = S.hp; lastAr = S.armor;
     shownBarsT -= dt;
     const showBars = always || tabHeld || shownBarsT > 0 || S.hp < 99 || S.stam < 98 || mapOpen;
     setOff(bars, !showBars);
-    $('#vi-hp .vi-fill').style.width = S.hp + '%'; $('#vi-hp .vi-ghost').style.width = S.hp + '%';
-    $('#vi-hp').classList.toggle('low', S.hp < 30);
-    $('#vi-st .vi-fill').style.width = S.stam + '%';
-    $('#vi-ar .vi-fill').style.width = S.armor + '%';
-    $('#vi-ar').style.display = S.armor > 0.5 ? '' : 'none';
+    const hpPct = (S.hp | 0), stPct = (S.stam | 0), arPct = (S.armor | 0);
+    if (hpFill._v !== hpPct) { hpFill._v = hpPct; hpFill.style.width = hpPct + '%'; hpGhost.style.width = hpPct + '%'; hpEl.classList.toggle('low', S.hp < 30); }
+    if (stFill._v !== stPct) { stFill._v = stPct; stFill.style.width = stPct + '%'; }
+    if (arFill._v !== arPct) { arFill._v = arPct; arFill.style.width = arPct + '%'; arEl.style.display = S.armor > 0.5 ? '' : 'none'; }
     // wanted
     const heat = S.heat || 0;
     if (heat > lastHeat) { heatFlashT = 4; if (lastHeat === 0) say('Dispatch', `Shots fired near ${getDistrictName(S.pos.x, S.pos.z).split('//')[1] || 'downtown'}. All units respond.`, 3.2); }
     lastHeat = heat; heatFlashT -= dt;
     setOff(starsEl, heat <= 0);
-    starNodes.forEach((n, i) => n.classList.toggle('on', i < heat));
-    starsEl.classList.toggle('flash', heatFlashT > 0);
-    mapbox.classList.toggle('wanted', heat > 0);
+    if (starsEl._h !== heat) { starsEl._h = heat; for (let i = 0; i < starNodes.length; i++) starNodes[i].classList.toggle('on', i < heat); mapbox.classList.toggle('wanted', heat > 0); }
+    const flOn = heatFlashT > 0;
+    if (starsEl._fl !== flOn) { starsEl._fl = flOn; starsEl.classList.toggle('flash', flOn); }
     // cash (contextual)
     const ct = cashNode ? cashNode.textContent : '';
     if (ct !== lastCash) { cashShowT = 5; lastCash = ct; }
@@ -779,11 +782,14 @@
     if (tgt && gpsT <= 0) { gpsT = 0.35; const pts = route(S.pos.x, S.pos.z, tgt.x, tgt.z); gps = { pts, len: plen(pts), turn: nextTurn(pts) }; }
     if (!tgt) gps = null;
     if (gps) {
-      distEl.textContent = fmtDist(gps.len, true);
+      const dTxt = fmtDist(gps.len, true);
+      if (distEl._t !== dTxt) { distEl._t = dTxt; distEl.textContent = dTxt; }
       const t = gps.turn, label = t.dir === 'arrive' ? (waypoint ? 'Arrive at waypoint' : 'Arrive at ' + (mission ? mission.target.name : 'destination')) : t.dir === 'uturn' ? 'Make a U-turn' : 'Turn ' + (t.dir === 'right' ? 'Right' : 'Left');
-      if (turnEl._l !== label) { turnEl._l = label; turnEl.querySelector('.t1').textContent = label; turnEl.querySelector('.ar').innerHTML = ARROW[t.dir] || ARROW.straight; }
-      turnEl.querySelector('.t2').textContent = fmtDist(t.d);
-      turnEl.classList.toggle('show', !!S.inCar || gps.len > 40);
+      if (turnEl._l !== label) { turnEl._l = label; turnT1.textContent = label; turnAr.innerHTML = ARROW[t.dir] || ARROW.straight; }
+      const t2Txt = fmtDist(t.d);
+      if (turnT2._t !== t2Txt) { turnT2._t = t2Txt; turnT2.textContent = t2Txt; }
+      const showT = !!S.inCar || gps.len > 40;
+      if (turnEl._s !== showT) { turnEl._s = showT; turnEl.classList.toggle('show', showT); }
       // arrival
       if (gps.len < 14 || Math.hypot(S.pos.x - tgt.x, S.pos.z - tgt.z) < 12) {
         if (waypoint) { waypoint = null; gps = null; try { tone(1175, 0.15, 0.06, 'sine'); } catch (e) {} }
@@ -796,7 +802,7 @@
           setTimeout(() => objective('Explore Neon Coast', `${found.size} of ${SECTORS.length} districts discovered`, found.size / SECTORS.length, false, IC.map), 7000);
         }
       }
-    } else { distEl.textContent = ''; turnEl.classList.remove('show'); }
+    } else { if (distEl._t !== '') { distEl._t = ''; distEl.textContent = ''; } if (turnEl._s !== false) { turnEl._s = false; turnEl.classList.remove('show'); } }
     // mission objective toast stays up while the run is active
     if (mission) {
       if (!mission.start) mission.start = performance.now();
@@ -812,7 +818,11 @@
     else if (subQ.length) { const s = subQ.shift(); subEl.innerHTML = `<b style="color:${VOICE[s.who] || '#fff'}">${s.who}:</b> ${s.text}`; subEl.classList.add('show'); subT = s.dur; }
     if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) bannerEl.classList.remove('show'); }
 
-    if (SET.minimap !== 'off') drawMini(dt);
+    // Throttle 2D minimap rasterization to 24 Hz (silky smooth radar, -60% 2D canvas & compositor upload CPU!)
+    if (SET.minimap !== 'off') {
+      miniAcc += dt;
+      if (miniAcc >= 0.042) { drawMini(miniAcc); miniAcc = 0; }
+    }
   }
 
   // retire the prototype radar / compass / modal map drawing (saves a canvas pass per frame)

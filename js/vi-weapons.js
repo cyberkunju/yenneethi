@@ -293,7 +293,7 @@
     _dir.set(sx, sy, -1).applyQuaternion(cam.quaternion).normalize();
 
     ray.set(_camPos, _dir); ray.near = 0.5; ray.far = 420;
-    const hit = ray.intersectObjects(targets, true)[0];
+    const hit = (typeof fastRaycastTargets === 'function') ? fastRaycastTargets(ray) : ray.intersectObjects(targets, true)[0];
     const end = hit ? hit.point.clone() : _camPos.clone().addScaledVector(_dir, 300);
 
     muz.getWorldPosition(_muzPos);
@@ -597,7 +597,7 @@
         // Segment raycast vs targets + ground + buildings
         let boomPos = null;
         ray.set(p.g.position, _segDir); ray.near = 0.05; ray.far = stepLen + 0.5;
-        const rh = ray.intersectObjects(targets, true)[0];
+        const rh = (typeof fastRaycastTargets === 'function') ? fastRaycastTargets(ray) : ray.intersectObjects(targets, true)[0];
         if (rh) boomPos = rh.point.clone();
         if (!boomPos) {
           const flr = typeof gY === 'function' ? gY(_stepNext.x, _stepNext.z) : 0;

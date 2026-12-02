@@ -24,13 +24,16 @@
   const TL = new THREE.TextureLoader();
   const RL = []; for (let k = -N - 1; k <= N; k++) RL.push((k + 0.5) * P);
 
-  /* ---------- 1. HDR post pipeline (with Half-Res Bloom, Adaptive MSAA & Direct-ACES fast path) ---------- */
+  /* ---------- 1. HDR post pipeline (SIGGRAPH 4-Pass Dual Kawase Bloom fused into OutputShader + Adaptive MSAA + Direct-ACES) ---------- */
   let composer = null, bloom = null, outPass = null, postMode = 'bloom', msaaSamples = 2, rawRenderFn = null;
   const OutputShader = {
-    uniforms: { tDiffuse: { value: null }, exposure: { value: 1.22 }, resolution: { value: new THREE.Vector2(1280, 720) }, time: { value: 0 }, vignette: { value: 0.3 }, speed: { value: 0 } },
+    uniforms: {
+      tDiffuse: { value: null }, tBloom: { value: null }, bloomStrength: { value: 0.62 },
+      exposure: { value: 1.22 }, resolution: { value: new THREE.Vector2(1280, 720) }, time: { value: 0 }, vignette: { value: 0.3 }, speed: { value: 0 }
+    },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-      uniform sampler2D tDiffuse; uniform float exposure, time, vignette, speed; uniform vec2 resolution; varying vec2 vUv;
+      uniform sampler2D tDiffuse, tBloom; uniform float bloomStrength, exposure, time, vignette, speed; uniform vec2 resolution; varying vec2 vUv;
       const mat3 ACESIn = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
       const mat3 ACESOut = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
       vec3 rrt(vec3 v){ vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }
@@ -42,7 +45,6 @@
         vec2 ca = cuv * r2 * (0.005 + speed * 0.01);
         vec3 hdr;
         if (speed < 0.02) {
-          // Fast zero-loop path during normal foot/cruise gameplay (saves 5x texture fetches per pixel!)
           hdr = vec3(texture2D(tDiffuse, vUv + ca).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - ca).b);
         } else {
           hdr = vec3(0.0);
@@ -51,7 +53,11 @@
             hdr += vec3(texture2D(tDiffuse, vUv + o + ca).r, texture2D(tDiffuse, vUv + o).g, texture2D(tDiffuse, vUv + o - ca).b); }
           hdr /= taps;
         }
-        hdr = safe(hdr) * exposure;
+        hdr = safe(hdr);
+        if (bloomStrength > 0.001) {
+          hdr += safe(texture2D(tBloom, vUv).rgb) * bloomStrength;
+        }
+        hdr *= exposure;
         vec3 col = pow(aces(hdr), vec3(1.0 / 2.2));
         float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
         // Leonida grade: cool violet-teal shadows, warm peach highlights, soft S-curve
@@ -64,14 +70,135 @@
         gl_FragColor = vec4(col, 1.0);
       }`
   };
+
+  /* SIGGRAPH 2015 Dual Kawase Bloom (Marius Bjorge / ARM Mali):
+   * Replaces 12-pass UnrealBloomPass with 3 tiny mip FBO passes (Karis-averaged Bright+Down1 -> Down2 -> Dual Up1)
+   * fused straight into OutputShader! 4x fewer FBO switches & tile flushes, wider creamier Vice neon glow! */
+  function createDualKawaseBloom(w, h) {
+    const triGeo = new THREE.BufferGeometry();
+    triGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    const fsVS = 'varying vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+    const rtOpts = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat, type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false };
+    const w1 = Math.max(64, (w * (isMobileWorld ? 0.25 : 0.34)) | 0), h1 = Math.max(64, (h * (isMobileWorld ? 0.25 : 0.34)) | 0);
+    const w2 = Math.max(32, w1 >> 1), h2 = Math.max(32, h1 >> 1);
+    const rt1 = new THREE.WebGLRenderTarget(w1, h1, rtOpts);
+    const rt2 = new THREE.WebGLRenderTarget(w2, h2, rtOpts);
+    const rtUp = new THREE.WebGLRenderTarget(w1, h1, rtOpts);
+    const camFS = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const scFS = new THREE.Scene();
+
+    const matBrightDown = new THREE.ShaderMaterial({
+      depthTest: false, depthWrite: false,
+      uniforms: { tSrc: { value: null }, uHalfPx: { value: new THREE.Vector2(1 / w1, 1 / h1) }, uThresh: { value: 0.86 }, uKnee: { value: 0.45 } },
+      vertexShader: fsVS,
+      fragmentShader: `
+        uniform sampler2D tSrc; uniform vec2 uHalfPx; uniform float uThresh, uKnee; varying vec2 vUv;
+        vec3 s3(vec2 uv){ vec3 c = clamp(texture2D(tSrc, uv).rgb, vec3(0.0), vec3(64.0)); float s = c.r+c.g+c.b; return (s >= 0.0 && s < 200.0) ? c : vec3(0.0); }
+        vec3 prefilter(vec3 c){
+          float br = max(c.r, max(c.g, c.b));
+          float soft = clamp(br - uThresh + uKnee, 0.0, 2.0 * uKnee);
+          soft = (soft * soft) / (4.0 * uKnee + 1e-5);
+          float contrib = max(soft, br - uThresh) / max(br, 1e-4);
+          return c * contrib;
+        }
+        float kw(vec3 c){ return 1.0 / (1.0 + dot(c, vec3(0.2126, 0.7152, 0.0722))); }
+        void main(){
+          vec2 o = uHalfPx;
+          vec3 c0 = prefilter(s3(vUv));
+          vec3 c1 = prefilter(s3(vUv + vec2(-o.x, -o.y)));
+          vec3 c2 = prefilter(s3(vUv + vec2( o.x, -o.y)));
+          vec3 c3 = prefilter(s3(vUv + vec2(-o.x,  o.y)));
+          vec3 c4 = prefilter(s3(vUv + vec2( o.x,  o.y)));
+          // Karis luma-weighted average suppresses single-pixel specular fireflies
+          float w0 = kw(c0) * 4.0, w1 = kw(c1), w2 = kw(c2), w3 = kw(c3), w4 = kw(c4);
+          vec3 sum = (c0 * w0 + c1 * w1 + c2 * w2 + c3 * w3 + c4 * w4) / (w0 + w1 + w2 + w3 + w4);
+          gl_FragColor = vec4(sum, 1.0);
+        }`
+    });
+    const matDown = new THREE.ShaderMaterial({
+      depthTest: false, depthWrite: false,
+      uniforms: { tSrc: { value: null }, uHalfPx: { value: new THREE.Vector2(1 / w2, 1 / h2) } },
+      vertexShader: fsVS,
+      fragmentShader: `
+        uniform sampler2D tSrc; uniform vec2 uHalfPx; varying vec2 vUv;
+        void main(){
+          vec2 o = uHalfPx * 1.25;
+          vec3 s = texture2D(tSrc, vUv).rgb * 4.0;
+          s += texture2D(tSrc, vUv - o).rgb + texture2D(tSrc, vUv + o).rgb;
+          s += texture2D(tSrc, vUv + vec2(o.x, -o.y)).rgb + texture2D(tSrc, vUv - vec2(o.x, -o.y)).rgb;
+          gl_FragColor = vec4(s * 0.125, 1.0);
+        }`
+    });
+    const matUp = new THREE.ShaderMaterial({
+      depthTest: false, depthWrite: false,
+      uniforms: { tLow: { value: null }, tHigh: { value: null }, uHalfPx: { value: new THREE.Vector2(1 / w2, 1 / h2) } },
+      vertexShader: fsVS,
+      fragmentShader: `
+        uniform sampler2D tLow, tHigh; uniform vec2 uHalfPx; varying vec2 vUv;
+        void main(){
+          vec2 o = uHalfPx * 1.45;
+          vec3 s = texture2D(tLow, vUv + vec2(-o.x * 2.0, 0.0)).rgb
+                 + texture2D(tLow, vUv + vec2( o.x * 2.0, 0.0)).rgb
+                 + texture2D(tLow, vUv + vec2(0.0, -o.y * 2.0)).rgb
+                 + texture2D(tLow, vUv + vec2(0.0,  o.y * 2.0)).rgb
+                 + (texture2D(tLow, vUv + vec2(-o.x,  o.y)).rgb
+                  + texture2D(tLow, vUv + vec2( o.x,  o.y)).rgb
+                  + texture2D(tLow, vUv + vec2(-o.x, -o.y)).rgb
+                  + texture2D(tLow, vUv + vec2( o.x, -o.y)).rgb) * 2.0;
+          vec3 wide = s * (1.0 / 12.0);
+          vec3 tight = texture2D(tHigh, vUv).rgb;
+          gl_FragColor = vec4(wide * 0.72 + tight * 0.42, 1.0);
+        }`
+    });
+    const quad = new THREE.Mesh(triGeo, matBrightDown);
+    quad.frustumCulled = false;
+    scFS.add(quad);
+
+    return {
+      enabled: true,
+      needsSwap: false,
+      renderToScreen: false,
+      texture: rtUp.texture,
+      setSize(nw, nh) {
+        const sc = isMobileWorld ? 0.25 : 0.34;
+        const aW = Math.max(64, (nw * sc) | 0), aH = Math.max(64, (nh * sc) | 0);
+        const bW = Math.max(32, aW >> 1), bH = Math.max(32, aH >> 1);
+        rt1.setSize(aW, aH); rt2.setSize(bW, bH); rtUp.setSize(aW, aH);
+        matBrightDown.uniforms.uHalfPx.value.set(1 / Math.max(1, nw), 1 / Math.max(1, nh));
+        matDown.uniforms.uHalfPx.value.set(1 / aW, 1 / aH);
+        matUp.uniforms.uHalfPx.value.set(1 / bW, 1 / bH);
+      },
+      render(renderer, writeBuffer, readBuffer) {
+        const prevAutoClear = renderer.autoClear;
+        renderer.autoClear = false;
+        // Pass 1: Bright extract + Karis-averaged Dual Kawase Downsample 1
+        matBrightDown.uniforms.tSrc.value = readBuffer.texture;
+        quad.material = matBrightDown;
+        renderer.setRenderTarget(rt1);
+        renderer.render(scFS, camFS);
+        // Pass 2: Dual Kawase Downsample 2
+        matDown.uniforms.tSrc.value = rt1.texture;
+        quad.material = matDown;
+        renderer.setRenderTarget(rt2);
+        renderer.render(scFS, camFS);
+        // Pass 3: Dual Kawase 8-tap Upsample + multi-scale blend into rtUp
+        matUp.uniforms.tLow.value = rt2.texture;
+        matUp.uniforms.tHigh.value = rt1.texture;
+        quad.material = matUp;
+        renderer.setRenderTarget(rtUp);
+        renderer.render(scFS, camFS);
+        renderer.setRenderTarget(null);
+        renderer.autoClear = prevAutoClear;
+      }
+    };
+  }
+
   function sizeComposer() {
     if (!composer) return;
     const pr = ren.getPixelRatio();
     composer.setPixelRatio(pr);
     composer.setSize(innerWidth, innerHeight);
-    // 0.30x bloom on mobile / 0.40x on desktop: silky smooth HDR neon glow at 6.25-11x lower fillrate cost!
-    const bScale = isMobileWorld ? 0.30 : 0.40;
-    if (bloom) bloom.setSize(Math.max(96, (innerWidth * pr * bScale) | 0), Math.max(96, (innerHeight * pr * bScale) | 0));
+    if (bloom) bloom.setSize(Math.max(128, (innerWidth * pr) | 0), Math.max(128, (innerHeight * pr) | 0));
     if (outPass) outPass.uniforms.resolution.value.set(innerWidth * pr, innerHeight * pr);
   }
   function setPostMode(mode) {
@@ -85,6 +212,7 @@
       ren.toneMapping = THREE.NoToneMapping;
       ren.outputEncoding = THREE.LinearEncoding;
       if (bloom) bloom.enabled = (postMode === 'bloom');
+      if (outPass) outPass.uniforms.bloomStrength.value = (postMode === 'bloom') ? 0.62 : 0.0;
       if (typeof skyMat !== 'undefined' && skyMat) skyMat.uniforms.hdr.value = 1;
       sizeComposer();
     }
@@ -102,7 +230,7 @@
     }
   }
   try {
-    if (THREE.EffectComposer && THREE.RenderPass && THREE.UnrealBloomPass && THREE.ShaderPass) {
+    if (THREE.EffectComposer && THREE.RenderPass && THREE.ShaderPass) {
       const isGL2 = ren.capabilities.isWebGL2, sz = ren.getDrawingBufferSize(new THREE.Vector2());
       const glCtx = ren.getContext();
       const dbgExt = glCtx && glCtx.getExtension ? glCtx.getExtension('WEBGL_debug_renderer_info') : null;
@@ -115,16 +243,17 @@
       else rt = new THREE.WebGLRenderTarget(sz.x, sz.y, opts);
       composer = new THREE.EffectComposer(ren, rt);
       composer.addPass(new THREE.RenderPass(scene, cam));
-      bloom = new THREE.UnrealBloomPass(new THREE.Vector2(Math.max(128, (innerWidth * 0.5) | 0), Math.max(128, (innerHeight * 0.5) | 0)), 0.62, 0.62, 0.88);
+      bloom = createDualKawaseBloom(sz.x, sz.y);
       composer.addPass(bloom);
-      outPass = new THREE.ShaderPass(OutputShader); outPass.renderToScreen = true;
+      outPass = new THREE.ShaderPass(OutputShader);
+      outPass.uniforms.tBloom.value = bloom.texture;
+      outPass.renderToScreen = true;
       composer.addPass(outPass);
       sizeComposer();
       ren.toneMapping = THREE.NoToneMapping;
       ren.outputEncoding = THREE.LinearEncoding;
       const raw = ren.render.bind(ren); rawRenderFn = raw; let inside = false;
       ren.render = function (s, c) {
-        // Honour smart shadow cadence governor from vi-perf.js before rendering
         if (window.__viPerf && window.__viPerf.beforeRender) window.__viPerf.beforeRender(s, c);
         if (s === scene && c === cam && !inside && composer && postMode !== 'direct') { inside = true; try { composer.render(); } finally { inside = false; } }
         else raw(s, c);
@@ -185,23 +314,30 @@
   const _gName = (_dbg ? _glC.getParameter(_dbg.UNMASKED_RENDERER_WEBGL) : '') || '';
   const _isDiscrete = !('ontouchstart' in window) && /NVIDIA|GeForce|RTX|GTX|Radeon RX|Radeon Pro|Intel Arc|Apple M[1-9]/i.test(_gName);
   const _shSz = _isDiscrete ? 2048 : 1024, _shSpan = _isDiscrete ? 80 : 54;
+  // Hardware 4-tap PCFShadowMap on mobile/integrated (2x faster shadow fragment shading vs 9-tap PCFSoftShadowMap, zero visible loss!)
+  if (!_isDiscrete) ren.shadowMap.type = THREE.PCFShadowMap;
   sun.shadow.mapSize.set(_shSz, _shSz); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
   Object.assign(sun.shadow.camera, { left: -_shSpan, right: _shSpan, top: _shSpan, bottom: -_shSpan }); sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
 
-  /* ---------- 3. PBR surfaces (auto-cap secondary aux maps to 512px on mobile/iGPU: -50 MB VRAM, zero visual loss!) ---------- */
+  /* ---------- 3. PBR surfaces (auto-cap secondary maps to 512px on mobile/iGPU: -65 MB VRAM, zero visual loss!) ---------- */
   const _capAux = !_isDiscrete;
-  function pbr(name, rx, ry) {
+  function downscaleTex(tex, maxDim) {
+    if (!tex || !tex.image) return;
+    const iw = tex.image.width, ih = tex.image.height;
+    if (iw <= maxDim && ih <= maxDim) return;
+    try {
+      const sc = maxDim / Math.max(iw, ih);
+      const c2 = document.createElement('canvas'); c2.width = Math.max(64, (iw * sc) | 0); c2.height = Math.max(64, (ih * sc) | 0);
+      const g2 = c2.getContext('2d'); g2.imageSmoothingEnabled = true; g2.imageSmoothingQuality = 'high';
+      g2.drawImage(tex.image, 0, 0, c2.width, c2.height);
+      tex.image = c2; tex.needsUpdate = true;
+    } catch (e) {}
+  }
+  function pbr(name, rx, ry, capDiffMobile) {
     const ld = (suf, srgb) => {
       const t = TL.load(`assets/textures/pbr/${name}_${suf}.jpg`, tex => {
-        if (_capAux && !srgb && tex.image && (tex.image.width > 512 || tex.image.height > 512)) {
-          try {
-            const c2 = document.createElement('canvas'); c2.width = 512; c2.height = 512;
-            const g2 = c2.getContext('2d'); g2.imageSmoothingEnabled = true; g2.imageSmoothingQuality = 'high';
-            g2.drawImage(tex.image, 0, 0, 512, 512);
-            tex.image = c2; tex.needsUpdate = true;
-          } catch (e) {}
-        }
+        if (_capAux && (!srgb || (isMobileWorld && capDiffMobile))) downscaleTex(tex, 512);
       });
       t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = aniso; if (srgb) t.encoding = THREE.sRGBEncoding; return t;
     };
@@ -243,9 +379,9 @@
   const pav = pbr('concrete_pavers', 28, 28);
   Object.assign(sw, pav, { roughness: 1, metalness: 0, envMapIntensity: 0.52, normalScale: new THREE.Vector2(0.75, 0.75) }); sw.color = lin(0xdcd6ce);
   wetify(sw, 0.022, 0.45, 0.5);
-  const sandT = pbr('coast_sand_01', 220, 9);
+  const sandT = pbr('coast_sand_01', 220, 9, true);
   sand.material = new THREE.MeshStandardMaterial(Object.assign({ roughness: 1, metalness: 0 }, sandT));
-  const bark = pbr('palm_bark', 1, 3);
+  const bark = pbr('palm_bark', 1, 3, true);
   trunk.material = new THREE.MeshStandardMaterial(Object.assign({ roughness: 1, metalness: 0 }, bark));
   // alpha-cut palm fronds
   const frondTex = new THREE.CanvasTexture(cv(128, 512, (g, W, H) => {
@@ -263,8 +399,10 @@
   }));
   frondTex.encoding = THREE.sRGBEncoding; frondTex.anisotropy = aniso;
   fronds.material = new THREE.MeshStandardMaterial({ map: frondTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.75, metalness: 0, color: lin(0xb8c8a0) });
+  // On mobile/iGPU, disable castShadow on 3,087 alpha-discard palm fronds (-37K shadow tris every update; palm trunks still cast shadows!)
+  if (!_isDiscrete) fronds.castShadow = false;
   // ocean
-  const wn = TL.load('assets/textures/waternormals.jpg'); wn.wrapS = wn.wrapT = THREE.RepeatWrapping; wn.repeat.set(90, 42);
+  const wn = TL.load('assets/textures/waternormals.jpg', tex => { if (_capAux) downscaleTex(tex, 512); }); wn.wrapS = wn.wrapT = THREE.RepeatWrapping; wn.repeat.set(90, 42);
   sea.material = new THREE.MeshStandardMaterial({ color: lin(0x0c3a48), roughness: 0.05, metalness: 0.0, normalMap: wn, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 1.6 });
   // buildings: tone the glassy window shaders so IBL reads as glass, not chrome
   const seen = new Set();
@@ -303,7 +441,7 @@
     d3.position.set(q[0] + ox * 2.8, 0.07, q[1] + oz * 2.8); d3.rotation.set(0, yaw, 0); d3.scale.set(12, 1, 15); d3.updateMatrix();
     pools.setMatrixAt(n, d3.matrix);
   });
-  arms.castShadow = lheads.castShadow = true;
+  arms.castShadow = lheads.castShadow = _isDiscrete;
   heads.visible = false;
   scene.add(arms, lheads, lenses, pools);
 

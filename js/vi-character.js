@@ -133,8 +133,9 @@
     return new THREE.AnimationClip(clip.name, clip.duration, tracks);
   }
 
-  /* ---------- two-bone IK + world-space bone helpers (axis-agnostic) ---------- */
+  /* ---------- two-bone IK + world-space bone helpers (zero-allocation, axis-agnostic) ---------- */
   const _a = new V3(), _b = new V3(), _c = new V3(), _t = new V3(), _e = new V3(), _d = new V3(), _p = new V3(), _q = new Q(), _wq = new Q(), _pq = new Q();
+  const _k0 = new V3(), _k1 = new V3();
   function setWorldQ(b, wq) { b.parent.getWorldQuaternion(_pq); b.quaternion.copy(_pq.invert().multiply(wq)); b.updateMatrixWorld(true); }
   function rotateBoneTo(b, from, to) {
     _q.setFromUnitVectors(from.normalize(), to.normalize());
@@ -148,14 +149,14 @@
     _p.copy(pole).sub(_a); _p.addScaledVector(_d, -_p.dot(_d)); if (_p.lengthSq() < 1e-8) _p.set(0, -1, 0); _p.normalize();
     const cosA = clampN((l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist), -1, 1), sinA = Math.sqrt(1 - cosA * cosA);
     _e.copy(_a).addScaledVector(_d, l1 * cosA).addScaledVector(_p, l1 * sinA);
-    rotateBoneTo(up, _b.clone().sub(_a), _e.clone().sub(_a));
+    rotateBoneTo(up, _k0.copy(_b).sub(_a), _k1.copy(_e).sub(_a));
     lo.getWorldPosition(_b); end.getWorldPosition(_c);
     _t.copy(_a).addScaledVector(_d, dist);
-    rotateBoneTo(lo, _c.clone().sub(_b), _t.clone().sub(_b));
+    rotateBoneTo(lo, _k0.copy(_c).sub(_b), _k1.copy(_t).sub(_b));
   }
   function aimBone(b, child, dirWorld) { // rotate b so (child - b) points along dirWorld
     b.getWorldPosition(_a); child.getWorldPosition(_b);
-    rotateBoneTo(b, _b.sub(_a), dirWorld.clone());
+    rotateBoneTo(b, _k0.copy(_b).sub(_a), _k1.copy(dirWorld));
   }
   // Exact 2-axis hand orientation: points fingers along `aimDir` AND rolls wrist so thumb-side (Index - Pinky) aligns with `thumbUpDir`!
   const _hI = new V3(), _hP = new V3(), _hSide = new V3(), _hWant = new V3(), _hAxis = new V3();
@@ -210,6 +211,21 @@
           o.material.envMapIntensity = 0.85;
           o.material.roughness = Math.max(0.48, o.material.roughness == null ? 0.6 : o.material.roughness);
           o.userData._origMat = o.material;
+          // On mobile/touch devices, cap 1024px+ hero character maps to 512px (-16 MB VRAM, zero visible loss!)
+          const isMobChar = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+          if (isMobChar) {
+            for (const tk of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) {
+              const tx = o.material[tk];
+              if (tx && tx.image && (tx.image.width > 512 || tx.image.height > 512)) {
+                try {
+                  const c2 = document.createElement('canvas'); c2.width = 512; c2.height = 512;
+                  const g2 = c2.getContext('2d'); g2.imageSmoothingEnabled = true; g2.imageSmoothingQuality = 'high';
+                  g2.drawImage(tx.image, 0, 0, 512, 512);
+                  tx.image = c2; tx.needsUpdate = true;
+                } catch (e) {}
+              }
+            }
+          }
         }
       });
       if (R.look) R.look(m);

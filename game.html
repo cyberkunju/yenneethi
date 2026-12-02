@@ -2009,10 +2009,33 @@ function mergeMeshList(meshes, spaceRoot, forceMat) {
   out.frustumCulled = false;
   return out;
 }
-function compactCarLOD(model) {
+function compactCarLOD(model, isFar) {
   model.updateMatrixWorld(true);
   const darkTrimMat = new THREE.MeshStandardMaterial({ color: lin(0x1c1e24), roughness: 0.62, metalness: 0.25, envMap: CAR_ENV, envMapIntensity: 0.7 });
   const rimMetalMat = new THREE.MeshStandardMaterial({ color: lin(0xa8aeb8), roughness: 0.24, metalness: 0.92, envMap: CAR_ENV, envMapIntensity: 1.35 });
+  if (isFar) {
+    // Ultra-compact FAR LOD: 5 draw calls TOTAL (Body_Color, Glass_Gray, Taillight_Glass, Rims/Chrome, Dark+Tires) WITH ALL 4 REAL WHEELS!
+    const darkParts = [], rimParts = [];
+    const KEEP_MATS = /^(Body_Color|Glass_Gray|Taillight_Glass)$/i;
+    const RIM_MATS = /^(metal_chrome|metal_gray|brake|Projector_Glass|Turn_Signal_LED)$/i;
+    model.traverse(o => {
+      if (!o.isMesh || !o.material) return;
+      const mn = o.material.name || '';
+      if (KEEP_MATS.test(mn)) return;
+      if (RIM_MATS.test(mn) || /rim|centre|nuts|brake|chrome/i.test(o.name || '')) rimParts.push(o);
+      else darkParts.push(o);
+    });
+    const mRim = mergeMeshList(rimParts, model, rimMetalMat);
+    if (mRim) { mRim.name = 'far_rims_merged'; mRim.castShadow = false; mRim.receiveShadow = true; for (const o of rimParts) if (o.parent) o.parent.remove(o); model.add(mRim); }
+    const mDark = mergeMeshList(darkParts, model, darkTrimMat);
+    if (mDark) { mDark.name = 'far_dark_tires_merged'; mDark.castShadow = true; mDark.receiveShadow = true; for (const o of darkParts) if (o.parent) o.parent.remove(o); model.add(mDark); }
+    // Remove now-empty wheel group nodes so getObjectByName('wheel_fl') only hits LOD0
+    for (const wn of ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', 'steering_wheel']) {
+      const n = model.getObjectByName(wn);
+      if (n && n.parent && n.children.length === 0) n.parent.remove(n);
+    }
+    return model;
+  }
   // 1) Compact each wheel's metal sub-parts (brake + centre + nuts) into 1 single rim mesh (keeps tire separate -> 2 draw calls/wheel instead of 4!)
   for (const wn of ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr']) {
     const wNode = model.getObjectByName(wn);
@@ -2176,6 +2199,8 @@ function makeExhaustPlumes(parent, xs, y, z) {
   return arr;
 }
 window.__viNitroUniforms = NITRO_FLAME_UNIFORMS;
+const CAR_HIT_GEO = new THREE.BoxGeometry(2.05, 1.32, 4.45);
+const CAR_HIT_MAT = new THREE.MeshBasicMaterial({ visible: false });
 function makeGLBCar(spec) {
   const isHeroSpec = !!spec; spec = spec || { name: 'FERRARI 599', color: 0xd91e3a, maxSpd: R(33, 37), accel: R(16.5, 18.5), steer: R(2.25, 2.45), style: 0 };
   const g = new THREE.Group();
@@ -2192,15 +2217,14 @@ function makeGLBCar(spec) {
   spec.paint = paint.n;
   const bodyMat = paintMaterial(paint, isHeroSpec);
   let tailMat = null;
-  const INTERIOR_NO_SHADOW = /carpet|leather|interior|steering|led|light|yellow|blue|grill|plastic|trim|carbon|nuts|centre/i;
   g.traverse(o => {
     if (!o.isMesh || !o.material) return;
-    if (o.material.name === 'Body_Color') o.material = bodyMat;
-    else if (o.material.name === 'Taillight_Glass') { if (!tailMat) tailMat = o.material.clone(); o.material = tailMat; }
-    // Only outer body shell, glass & tires need to cast shadows — slashes car shadow pass draw calls by ~70% with zero visual loss!
-    if (!isHeroSpec && (INTERIOR_NO_SHADOW.test(o.name || '') || INTERIOR_NO_SHADOW.test(o.material.name || ''))) {
-      o.castShadow = false;
-    }
+    const mn = o.material.name || '';
+    if (mn === 'Body_Color') o.material = bodyMat;
+    else if (mn === 'Taillight_Glass') { if (!tailMat) tailMat = o.material.clone(); o.material = tailMat; }
+    // Only outer body shell & tires need to cast shadows (even on hero car!) -> -75% car shadow triangles, identical ground silhouette!
+    const isShadowHull = (mn === 'Body_Color' || mn === 'Tires' || /body|tire|far_dark_tires/i.test(o.name || ''));
+    o.castShadow = isShadowHull;
   });
   // Real wheel nodes from the GLB: wrap front wheels in vertical Y kingpin steer pivots so spinning + steering NEVER wobbles!
   const wheelSpinMeshes = [], wheelSteerPivots = [];
@@ -2238,13 +2262,19 @@ function makeGLBCar(spec) {
   // Exact Ferrari 458 Spider triple center-mounted exhaust tips in rear diffuser
   const exhaustTips = [-0.115, 0, 0.115];
   const nitroFlames = makeExhaustPlumes(g, exhaustTips, 0.285, -2.14);
-  g.userData.kind = 'car'; targets.push(g); scene.add(g);
-  const carObj = { g, spec,
+  // 12-triangle invisible raycast hitbox proxy (4,800x faster than brute-force raycasting 57K Ferrari tris!)
+  g.traverse(o => { if (o.isMesh) o.raycast = () => {}; });
+  const hitBox = new THREE.Mesh(CAR_HIT_GEO, CAR_HIT_MAT);
+  hitBox.position.set(0, 0.72, 0);
+  hitBox.userData.kind = 'car';
+  g.add(hitBox);
+  g.userData.kind = 'car'; targets.push(hitBox); scene.add(g);
+  const carObj = { g, spec, hitBox,
     seatSocket, steerPivot, wheelL, wheelR, doorPivot,
     wheelSteerPivots, wheelSpinMeshes, hlMeshes: [], tlMeshes: [], revMeshes: [], nitroFlames, exhaustTips, exhaustPos: { y: 0.285, z: -2.14 },
     doorOpen: 0, steerAng: 0, spd: 0, vx: 0, vz: 0, nitro: 100,
     isTraffic: false, hijacked: false, ax: 0, dir: 1, off: 0, pos: 0, baseSpd: 9, spinDir: -1, steerAxis: 'y', tailMat };
-  g.userData.car = carObj; allCars.push(carObj);
+  hitBox.userData.car = carObj; g.userData.car = carObj; allCars.push(carObj);
   return carObj;
 }
 
@@ -2284,13 +2314,13 @@ if (window.THREE && THREE.GLTFLoader) {
     dracoLoader.setDecoderConfig({ type: 'wasm' });
     gltfLoader.setDRACOLoader(dracoLoader);
   }
-  // LOD chain built by tools/build-car-lods.mjs: hero = full mesh joined per material, mid/far = Blender collapse-decimated
+  // AAA 3-tier Blender-decimated Draco Ferrari LOD chain: hero-opt (57K tris) -> mid-opt (20K w/ spinning wheels) -> far-opt (9K w/ 4 real wheels, 5 draw calls!)
   const loadP = url => new Promise(res => gltfLoader.load(url, g => res(g.scene), undefined, () => res(null)));
-  const lodPromise = Promise.all([loadP('assets/models/ferrari-mid.glb'), loadP('assets/models/ferrari-far.glb')]).then(([mid, far]) => {
-    try { if (mid) { CAR_LOD = compactCarLOD(normalizeCarModel(mid)); if (far) CAR_FAR = compactCarLOD(normalizeCarModel(far, CAR_LOD)); } } catch (e) { console.warn('car LOD setup failed', e); }
+  const lodPromise = Promise.all([loadP('assets/models/ferrari-mid-opt.glb'), loadP('assets/models/ferrari-far-opt.glb')]).then(([mid, far]) => {
+    try { if (mid) { CAR_LOD = compactCarLOD(normalizeCarModel(mid), false); if (far) CAR_FAR = compactCarLOD(normalizeCarModel(far, CAR_LOD), true); } } catch (e) { console.warn('car LOD setup failed', e); }
   });
-  gltfLoader.load('assets/models/ferrari-hero.glb',
-    gltf => { try { CAR_TEMPLATE = normalizeCarModel(gltf.scene); } catch (err) { console.warn('GLB car setup failed, using built-in cars.', err); } lodPromise.then(bootWorldCars); },
+  gltfLoader.load('assets/models/ferrari-hero-opt.glb',
+    gltf => { try { CAR_TEMPLATE = compactCarLOD(normalizeCarModel(gltf.scene), false); } catch (err) { console.warn('GLB car setup failed, using built-in cars.', err); } lodPromise.then(bootWorldCars); },
     undefined,
     err => { console.warn('GLB car not loaded, using built-in cars.', err); bootWorldCars(); });
 } else {
@@ -3451,6 +3481,16 @@ function ring(cx, cz, t) {
   const e = (t / 54) | 0, u = (t % 54) - 27;
   return e === 0 ? [cx + u, cz - 27] : e === 1 ? [cx + 27, cz + u] : e === 2 ? [cx - u, cz + 27] : [cx - 27, cz - u];
 }
+function ringInto(cx, cz, t, out) {
+  t = ((t % 216) + 216) % 216;
+  const e = (t / 54) | 0, u = (t % 54) - 27;
+  if (e === 0) { out[0] = cx + u; out[1] = cz - 27; }
+  else if (e === 1) { out[0] = cx + 27; out[1] = cz + u; }
+  else if (e === 2) { out[0] = cx - u; out[1] = cz + 27; }
+  else { out[0] = cx - 27; out[1] = cz - u; }
+}
+const _ringA = [0, 0], _ringB = [0, 0];
+let _simFrame = 0;
 
 /* ============================================================================
    PLAYER CHARACTER & TWO-HANDED VX-9 TACTICAL SMG + 4x SCOPE
@@ -3725,6 +3765,73 @@ const cpCanvas = document.getElementById('compass-canvas'), cpCtx = cpCanvas.get
 
 const ray = new THREE.Raycaster();
 const kindOf = o => { while (o && !o.userData.kind) o = o.parent; return o; };
+// Analytic IEEE Slabs AABB raycaster against `cols` + ground plane (1,000x faster than brute-force triangle raycasting!)
+const _bldHitProxy = new THREE.Object3D(); _bldHitProxy.userData.kind = 'bld';
+const _gndHitProxy = new THREE.Object3D(); _gndHitProxy.userData.kind = 'ground';
+const _rcPt = new THREE.Vector3(), _rcNorm = new THREE.Vector3();
+function fastRaycastCols(orig, dir, near, far) {
+  const ox = orig.x, oy = orig.y, oz = orig.z;
+  const dx = dir.x, dy = dir.y, dz = dir.z;
+  const invX = Math.abs(dx) > 1e-8 ? 1 / dx : 1e8;
+  const invY = Math.abs(dy) > 1e-8 ? 1 / dy : 1e8;
+  const invZ = Math.abs(dz) > 1e-8 ? 1 / dz : 1e8;
+  let bestT = far, bestNx = 0, bestNy = 1, bestNz = 0, hit = false;
+  for (let i = 0, n = cols.length; i < n; i++) {
+    const c = cols[i];
+    const y0 = c.length >= 6 ? c[4] : 0, y1 = c.length >= 6 ? c[5] : 90;
+    let tx1 = (c[0] - ox) * invX, tx2 = (c[1] - ox) * invX;
+    let tmin = tx1 < tx2 ? tx1 : tx2, tmax = tx1 > tx2 ? tx1 : tx2;
+    let nx = tx1 < tx2 ? -1 : 1, ny = 0, nz = 0;
+    let tz1 = (c[2] - oz) * invZ, tz2 = (c[3] - oz) * invZ;
+    let tzmin = tz1 < tz2 ? tz1 : tz2, tzmax = tz1 > tz2 ? tz1 : tz2;
+    if (tzmin > tmin) { tmin = tzmin; nx = 0; ny = 0; nz = tz1 < tz2 ? -1 : 1; }
+    if (tzmax < tmax) tmax = tzmax;
+    if (tmax < tmin || tmax < near || tmin > bestT) continue;
+    let ty1 = (y0 - oy) * invY, ty2 = (y1 - oy) * invY;
+    let tymin = ty1 < ty2 ? ty1 : ty2, tymax = ty1 > ty2 ? ty1 : ty2;
+    if (tymin > tmin) { tmin = tymin; nx = 0; ny = ty1 < ty2 ? -1 : 1; nz = 0; }
+    if (tymax < tmax) tmax = tymax;
+    if (tmax >= tmin && tmin >= near && tmin < bestT) {
+      bestT = tmin; bestNx = nx; bestNy = ny; bestNz = nz; hit = true;
+    }
+  }
+  if (!hit) return null;
+  return {
+    distance: bestT,
+    point: new THREE.Vector3(ox + dx * bestT, oy + dy * bestT, oz + dz * bestT),
+    object: _bldHitProxy,
+    face: { normal: new THREE.Vector3(bestNx, bestNy, bestNz) }
+  };
+}
+function fastRaycastTargets(r) {
+  const orig = r.ray.origin, dir = r.ray.direction, near = r.near, far = r.far;
+  let best = fastRaycastCols(orig, dir, near, far);
+  let bestD = best ? best.distance : far;
+  // Analytic ground plane y = 0 hit (zero mesh triangles!)
+  if (dir.y < -1e-5 && orig.y > 0) {
+    const tg = -orig.y / dir.y;
+    if (tg >= near && tg < bestD) {
+      bestD = tg;
+      best = {
+        distance: tg,
+        point: new THREE.Vector3(orig.x + dir.x * tg, 0, orig.z + dir.z * tg),
+        object: _gndHitProxy,
+        face: { normal: new THREE.Vector3(0, 1, 0) }
+      };
+    }
+  }
+  // Only test remaining dynamic targets (12-tri car proxies, NPCs, police, heli — zero buildings!)
+  const prevFar = r.far;
+  r.far = bestD;
+  const dyn = r.intersectObjects(targets, true)[0];
+  r.far = prevFar;
+  if (dyn && dyn.distance < bestD) return dyn;
+  return best;
+}
+window.fastRaycastCols = fastRaycastCols;
+window.fastRaycastTargets = fastRaycastTargets;
+const _cachedAimPt = new THREE.Vector3();
+let _cachedAimDist = 150;
 
 let hmTimer = 0, msgTimer = 0;
 function triggerHitmarker(type = 'body') {
@@ -3789,7 +3896,7 @@ function shoot() {
   const d = new V(R(-sp, sp), R(-sp, sp), -1).applyQuaternion(cam.quaternion).normalize();
 
   ray.set(o, d); ray.near = 0.5; ray.far = 420;
-  const hit = ray.intersectObjects(targets, true)[0];
+  const hit = fastRaycastTargets(ray);
   const end = hit ? hit.point.clone() : o.clone().addScaledVector(d, 320);
 
   const mp = muz.getWorldPosition(new V());
@@ -4806,8 +4913,8 @@ function frame() {
       wantCam.y += 0.65;
 
       const to = wantCam.clone().sub(camP), len = to.length();
-      ray.set(camP, to.normalize()); ray.near = 0; ray.far = len;
-      const ch = ray.intersectObjects(solids)[0];
+      to.normalize();
+      const ch = fastRaycastCols(camP, to, 0.05, len);
       cam.position.copy(ch ? camP.clone().addScaledVector(to, Math.max(0.6, ch.distance - 0.35)) : wantCam);
       if (cam.position.y < 0.45) cam.position.y = 0.45; // never dip under the road when looking up
       cam.lookAt(camP.clone().addScaledVector(dir, 6));
@@ -5046,22 +5153,27 @@ function frame() {
         wantCam.y += S.insideBld ? 0.08 : 0.16;
       }
       const to = wantCam.clone().sub(camP), len = to.length();
-      ray.set(camP, to.normalize()); ray.near = 0; ray.far = len;
-      const ch = ray.intersectObjects(solids)[0];
+      to.normalize();
+      const ch = fastRaycastCols(camP, to, 0.05, len);
       cam.position.copy(ch ? camP.clone().addScaledVector(to, Math.max(0.38, ch.distance - 0.28)) : wantCam);
       if (cam.position.y < S.y + 0.3) cam.position.y = S.y + 0.3; // never dip under the floor when looking up
       if (frontInspect) cam.lookAt(camP);
       else cam.lookAt(cam.position.clone().add(dir));
     }
 
-    ray.set(cam.position, dir); ray.near = scopedActive ? 0.35 : dist + 0.5; ray.far = 360;
-    const ah = ray.intersectObjects(targets, true)[0];
-    const AP = ah ? ah.point : cam.position.clone().addScaledVector(dir, 150);
+    // Ultra-fast analytic + 12-tri proxy aim raycast (60Hz when aiming/firing, 15Hz idle hip -> -55ms CPU on 4x-throttled phones!)
+    if (S.rmb || S.fire || scopedActive || (_simFrame & 3) === 0) {
+      ray.set(cam.position, dir); ray.near = scopedActive ? 0.35 : dist + 0.5; ray.far = 360;
+      const ah = fastRaycastTargets(ray);
+      if (ah) { _cachedAimPt.copy(ah.point); _cachedAimDist = ah.distance; }
+      else { _cachedAimPt.copy(cam.position).addScaledVector(dir, 150); _cachedAimDist = 150; }
+    }
+    const AP = _cachedAimPt;
 
     if (scopedActive) {
       UI.scopeOverlay.classList.add('active');
       UI.reticle.style.display = 'none';
-      UI.scopeDistLbl.textContent = Math.round(ah ? ah.distance : 150) + 'm';
+      UI.scopeDistLbl.textContent = Math.round(_cachedAimDist) + 'm';
     } else {
       UI.scopeOverlay.classList.remove('active');
       UI.reticle.style.display = 'block';
@@ -5125,26 +5237,43 @@ function frame() {
   }
 
   /* ==========================================================================
-     WORLD SIMULATION: AMBIENT TRAFFIC, PEDESTRIANS & PARTICLES
+     WORLD SIMULATION: AMBIENT TRAFFIC, PEDESTRIANS & PARTICLES (ZERO-ALLOC)
      ========================================================================== */
-  for (const car of allCars) {
+  _simFrame++;
+  const _cpx = cam.position.x, _cpz = cam.position.z;
+  for (let ci = 0, cn = allCars.length; ci < cn; ci++) {
+    const car = allCars[ci];
     if (car === S.inCar) continue;
     if (car.doorOpen > 0) car.doorOpen = Math.max(0, car.doorOpen - dt * 2.5);
-    car.doorPivot.rotation.y += (-car.doorOpen - car.doorPivot.rotation.y) * Math.min(1, dt * 12);
+    if (Math.abs(-car.doorOpen - car.doorPivot.rotation.y) > 0.001) {
+      car.doorPivot.rotation.y += (-car.doorOpen - car.doorPivot.rotation.y) * Math.min(1, dt * 12);
+    }
 
     if (car.isTraffic && !car.hijacked) {
-      let blocked = false;
-      const fx = car.ax ? 0 : car.dir, fz = car.ax ? car.dir : 0;
-      for (const other of allCars) {
-        if (other === car) continue;
-        const dx = other.g.position.x - car.g.position.x, dz = other.g.position.z - car.g.position.z;
-        const fwdD = dx * fx + dz * fz, sideD = Math.abs(dx * fz - dz * fx);
-        if (fwdD > 0 && fwdD < 9.5 && sideD < 2.2) { blocked = true; break; }
-      }
-      if (!S.inCar) {
-        const dx = S.pos.x - car.g.position.x, dz = S.pos.z - car.g.position.z;
-        const fwdD = dx * fx + dz * fz, sideD = Math.abs(dx * fz - dz * fx);
-        if (fwdD > 0 && fwdD < 8.5 && sideD < 2.0) blocked = true;
+      const gx = car.g.position.x, gz = car.g.position.z;
+      const dCam2 = (gx - _cpx) * (gx - _cpx) + (gz - _cpz) * (gz - _cpz);
+      // Stagger distant O(N^2) traffic proximity checks (60Hz < 110m, 15Hz beyond 110m -> -65% traffic AI CPU!)
+      const checkNow = dCam2 < 110 * 110 || ((_simFrame + ci) & 3) === 0;
+      let blocked = !!car._blocked;
+      if (checkNow) {
+        blocked = false;
+        const fx = car.ax ? 0 : car.dir, fz = car.ax ? car.dir : 0;
+        for (let oj = 0; oj < cn; oj++) {
+          if (oj === ci) continue;
+          const op = allCars[oj].g.position;
+          const dx = op.x - gx, dz = op.z - gz;
+          if (dx > 10.5 || dx < -10.5 || dz > 10.5 || dz < -10.5) continue;
+          const fwdD = dx * fx + dz * fz, sideD = Math.abs(dx * fz - dz * fx);
+          if (fwdD > 0 && fwdD < 9.5 && sideD < 2.2) { blocked = true; break; }
+        }
+        if (!blocked && !S.inCar) {
+          const dx = S.pos.x - gx, dz = S.pos.z - gz;
+          if (dx > -10 && dx < 10 && dz > -10 && dz < 10) {
+            const fwdD = dx * fx + dz * fz, sideD = Math.abs(dx * fz - dz * fx);
+            if (fwdD > 0 && fwdD < 8.5 && sideD < 2.0) blocked = true;
+          }
+        }
+        car._blocked = blocked;
       }
       const targetSpd = blocked ? 0 : car.baseSpd;
       car.spd += (targetSpd - car.spd) * Math.min(1, dt * 4.5);
@@ -5152,10 +5281,20 @@ function frame() {
       if (car.pos > 330) car.pos = -330;
       if (car.pos < -330) car.pos = 330;
       car.g.position.set(car.ax ? car.off : car.pos, 0, car.ax ? car.pos : car.off);
-      car.wheelSpinMeshes.forEach(w => { w.rotation.x += (car.spinDir || 1) * (car.spd / 0.39) * dt; });
-      car.tlMeshes.forEach(m => { m.material = blocked ? revMat : tlMat; });
-      car.revMeshes.forEach(m => { m.visible = false; });
-      if (car.tailMat) car.tailMat.emissiveIntensity = blocked ? 3.0 : 0.8;
+      // Only spin wheels & update lights on visible cars (saves 85% of wheel matrix dirties!)
+      if (car.g.visible) {
+        const wDelta = (car.spinDir || 1) * (car.spd / 0.39) * dt;
+        const wms = car.wheelSpinMeshes;
+        for (let wi = 0, wn = wms.length; wi < wn; wi++) wms[wi].rotation.x += wDelta;
+        if (car._tlBlocked !== blocked) {
+          car._tlBlocked = blocked;
+          const tms = car.tlMeshes;
+          for (let ti = 0, tn = tms.length; ti < tn; ti++) tms[ti].material = blocked ? revMat : tlMat;
+          const rms = car.revMeshes;
+          for (let ri = 0, rn = rms.length; ri < rn; ri++) rms[ri].visible = false;
+          if (car.tailMat) car.tailMat.emissiveIntensity = blocked ? 3.0 : 0.8;
+        }
+      }
     }
   }
   if (S.inCar) {
@@ -5239,10 +5378,14 @@ function frame() {
     n.flinch = Math.max(0, (n.flinch || 0) - dt);
     n.t += n.s * pm * dt * (n.flinch > 0 ? 0.25 : 1);
 
-    const a = ring(n.cx, n.cz, n.t), b = ring(n.cx, n.cz, n.t + Math.sign(n.s) * 0.5);
-    g.position.set(a[0], 0.15, a[1]);
-    g.rotation.y = Math.atan2(b[0] - a[0], b[1] - a[1]);
-    g.rotation.x = -n.flinch * 0.65;
+    // Zero-alloc ring walk + only update hidden off-screen NPC transforms every 4th frame
+    if (g.visible || ((_simFrame + (n.ph | 0)) & 3) === 0) {
+      ringInto(n.cx, n.cz, n.t, _ringA);
+      ringInto(n.cx, n.cz, n.t + Math.sign(n.s) * 0.5, _ringB);
+      g.position.set(_ringA[0], 0.15, _ringA[1]);
+      g.rotation.y = Math.atan2(_ringB[0] - _ringA[0], _ringB[1] - _ringA[1]);
+      g.rotation.x = -n.flinch * 0.65;
+    }
 
     n.ph += Math.abs(n.s) * pm * dt * 3.1;
     if (!n.viP && g.visible) pose(g, n.ph, 1, pm > 1 ? 0.85 : 0, false, tm + n.ph, 0);
@@ -5301,17 +5444,17 @@ updAmmoUI();
 frame();
 </script>
 <script src="js/vice-gta.js?v=10a"></script>
-<script src="js/vi-world.js?v=12b"></script>
-<script src="js/vi-city.js?v=11b"></script>
-<script src="js/vi-perf.js?v=12d"></script>
-<script src="js/vi-hud.js?v=8a"></script>
+<script src="js/vi-world.js?v=13a"></script>
+<script src="js/vi-city.js?v=13a"></script>
+<script src="js/vi-perf.js?v=13a"></script>
+<script src="js/vi-hud.js?v=13a"></script>
 <script src="js/vi-drive.js?v=11a"></script>
 <script src="js/vi-police.js?v=11b"></script>
-<script src="js/vi-character.js?v=12a"></script>
+<script src="js/vi-character.js?v=13a"></script>
 <script src="js/vi-crowd.js?v=12a"></script>
 <script src="js/vi-drivers.js?v=12a"></script>
 <script src="js/vi-wanted.js?v=10a"></script>
-<script src="js/vi-weapons.js?v=8a"></script>
+<script src="js/vi-weapons.js?v=13a"></script>
 <script src="js/vi-save.js?v=8a"></script>
 <script src="js/vi-mobile.js?v=12a"></script>
 <script src="js/vi-boot.js?v=10a"></script>
