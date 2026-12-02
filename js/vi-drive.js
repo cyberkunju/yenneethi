@@ -286,6 +286,17 @@
       collide(c, ph, sp);
     }
     g.position.x = clampN(g.position.x, VB.x0, VB.x1); g.position.z = clampN(g.position.z, VB.z0, VB.z1);
+    // Ride smoothly up/down 15cm urban sidewalk curbs with authentic suspension heave (tires NEVER clip inside pavement!)
+    if (typeof gY === 'function') {
+      const targetY = gY(g.position.x, g.position.z);
+      const dy = targetY - g.position.y;
+      if (Math.abs(dy) > 0.002) {
+        if (Math.abs(dy) > 0.08 && Math.abs(c.spd || 0) > 2) ph.hv += Math.sign(dy) * Math.min(1.4, Math.abs(c.spd) * 0.09);
+        g.position.y += dy * Math.min(1, dt * 18);
+      } else {
+        g.position.y = targetY;
+      }
+    }
     const s = Math.sin(g.rotation.y), co = Math.cos(g.rotation.y);
     c.spd = c.vx * s + c.vz * co;
     c.steerAng = ph.delta;
@@ -430,43 +441,169 @@
     if (window.__viPolice && __viPolice.onExplosion) __viPolice.onExplosion(x, z);
   }
 
-  /* ---------- 8. Audio: V12 synth, tyre squeal, crashes ---------- */
+  /* ---------- 8. Audio: Exotic Multi-Formant Ferrari V12, DCT Shift Pops, Reverse Whine, Nitro Roar & Tyre Screech ---------- */
   let eng = null;
+  function exhaustPop(strength) {
+    if (!eng || !state.vol) return;
+    try {
+      const a = eng.a, t = a.currentTime, v = clampN(strength, 0.2, 1.0) * state.vol;
+      // Punchy sub-thump + metallic tailpipe crackle!
+      const o = a.createOscillator(), og = a.createGain();
+      o.type = 'triangle'; o.frequency.setValueAtTime(145, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.085);
+      og.gain.setValueAtTime(0.001, t); og.gain.linearRampToValueAtTime(0.18 * v, t + 0.006); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+      o.connect(og); og.connect(a.destination); o.start(t); o.stop(t + 0.12);
+      const ns = a.createBufferSource(); ns.buffer = NB;
+      const bp = a.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(680 + Math.random() * 420, t); bp.Q.value = 1.6;
+      const ng = a.createGain(); ng.gain.setValueAtTime(0.001, t); ng.gain.linearRampToValueAtTime(0.22 * v, t + 0.005); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.095);
+      ns.connect(bp); bp.connect(ng); ng.connect(a.destination); ns.start(t, Math.random() * 0.4); ns.stop(t + 0.11);
+    } catch (e) {}
+  }
   function engineInit() {
     // browsers refuse audio before a user gesture; wait instead of logging autoplay errors
     if (eng || typeof ac !== 'function' || (navigator.userActivation && !navigator.userActivation.hasBeenActive)) return eng;
     try {
-      const a = ac(), out = a.createGain(); out.gain.value = 0; out.connect(a.destination);
-      const lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 2.2; lp.connect(out);
-      const ws = a.createWaveShaper(); const cur = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; cur[i] = Math.tanh(x * 2.6); } ws.curve = cur; ws.connect(lp);
-      const mk = (type, gain) => { const o = a.createOscillator(), gn = a.createGain(); o.type = type; gn.gain.value = gain; o.connect(gn); gn.connect(ws); o.start(); return o; };
-      const o1 = mk('sawtooth', 0.42), o2 = mk('sawtooth', 0.22), o3 = mk('square', 0.18), o4 = mk('triangle', 0.3);
-      // intake / exhaust rasp
-      const nz = a.createBufferSource(); nz.buffer = NB; nz.loop = true; const bp = a.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.4; const ng = a.createGain(); ng.gain.value = 0; nz.connect(bp); bp.connect(ng); ng.connect(out); nz.start();
-      // tyre squeal
-      const sq = a.createBufferSource(); sq.buffer = NB; sq.loop = true; const sf = a.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 2100; sf.Q.value = 9; const sg2 = a.createGain(); sg2.gain.value = 0; sq.connect(sf); sf.connect(sg2); sg2.connect(a.destination); sq.start();
-      eng = { a, out, lp, o1, o2, o3, o4, bp, ng, sf, sg: sg2 };
+      const a = ac();
+      const comp = a.createDynamicsCompressor();
+      comp.threshold.value = -14; comp.knee.value = 18; comp.ratio.value = 4.5; comp.attack.value = 0.006; comp.release.value = 0.12;
+      const out = a.createGain(); out.gain.value = 0; out.connect(comp); comp.connect(a.destination);
+
+      // Warm asymmetric exhaust manifold waveshaper (rich even+odd combustion harmonics, zero harsh digital fizz!)
+      const ws = a.createWaveShaper();
+      const cur = new Float32Array(1024);
+      for (let i = 0; i < 1024; i++) {
+        const x = i / 512 - 1;
+        cur[i] = Math.tanh(x * 2.1 + 0.18 * x * x) * 0.92;
+      }
+      ws.curve = cur; ws.oversample = '2x';
+
+      // 3-Band Parallel Exhaust Formant Resonator Bank:
+      //  1) Deep muffler rumble (lowpass ~150-340 Hz)
+      //  2) Mid-range Italian V12 growl (peaking/bandpass ~340-720 Hz)
+      //  3) High-RPM F1 scream harmonic resonance (~1150-2600 Hz, blooms above 4800 RPM)
+      const fLow = a.createBiquadFilter(); fLow.type = 'lowpass'; fLow.frequency.value = 210; fLow.Q.value = 1.6;
+      const gLow = a.createGain(); gLow.gain.value = 0.85;
+      const fMid = a.createBiquadFilter(); fMid.type = 'bandpass'; fMid.frequency.value = 440; fMid.Q.value = 1.8;
+      const gMid = a.createGain(); gMid.gain.value = 0.65;
+      const fHi = a.createBiquadFilter(); fHi.type = 'bandpass'; fHi.frequency.value = 1350; fHi.Q.value = 2.4;
+      const gHi = a.createGain(); gHi.gain.value = 0.18;
+      const masterLP = a.createBiquadFilter(); masterLP.type = 'lowpass'; masterLP.frequency.value = 2800; masterLP.Q.value = 0.8;
+      ws.connect(fLow); fLow.connect(gLow); gLow.connect(masterLP);
+      ws.connect(fMid); fMid.connect(gMid); gMid.connect(masterLP);
+      ws.connect(fHi); fHi.connect(gHi); gHi.connect(masterLP);
+      masterLP.connect(out);
+
+      // 6 Multi-Order Firing Voices (0.5x sub-rumble, 1x & 1.006x twin-bank fundamental, 1.5x V12 harmonic, 2x, 3x scream)
+      const mk = (type, gain) => {
+        const o = a.createOscillator(), gn = a.createGain();
+        o.type = type; gn.gain.value = gain; o.connect(gn); gn.connect(ws); o.start();
+        return { o, g: gn };
+      };
+      const vSub = mk('triangle', 0.44);
+      const vF1  = mk('sawtooth', 0.34);
+      const vF2  = mk('sawtooth', 0.24); // slightly detuned second cylinder bank for fat chorused V12 tone!
+      const v15  = mk('triangle', 0.26); // 1.5x firing harmonic = signature exotic Italian growl
+      const v20  = mk('sawtooth', 0.18);
+      const v30  = mk('sine', 0.14);     // smooth high-RPM shriek harmonic
+
+      // Organic idle cam-lope / exhaust pulse LFO (makes idling sound like a real lumpy supercar!)
+      const lfo = a.createOscillator(), lfoG = a.createGain();
+      lfo.type = 'sine'; lfo.frequency.value = 9.5; lfoG.gain.value = 0.08;
+      lfo.connect(lfoG); lfoG.connect(gLow.gain); lfo.start();
+
+      // Mechanical intake & exhaust air-rush rasp
+      const nz = a.createBufferSource(); nz.buffer = NB; nz.loop = true;
+      const bp = a.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.6;
+      const ng = a.createGain(); ng.gain.value = 0;
+      nz.connect(bp); bp.connect(ng); ng.connect(out); nz.start();
+
+      // Straight-cut reverse gear whine (heard authentically ONLY when reversing!)
+      const revOsc = a.createOscillator(), revG = a.createGain(), revBP = a.createBiquadFilter();
+      revOsc.type = 'triangle'; revOsc.frequency.value = 420;
+      revBP.type = 'bandpass'; revBP.frequency.value = 900; revBP.Q.value = 3.2;
+      revG.gain.value = 0;
+      revOsc.connect(revBP); revBP.connect(revG); revG.connect(out); revOsc.start();
+
+      // Dedicated Nitrous Afterburner Jet Roar (sub-rush + blazing jet hiss)
+      const nNz = a.createBufferSource(); nNz.buffer = NB; nNz.loop = true;
+      const nLP = a.createBiquadFilter(); nLP.type = 'bandpass'; nLP.frequency.value = 520; nLP.Q.value = 0.75;
+      const nGain = a.createGain(); nGain.gain.value = 0;
+      nNz.connect(nLP); nLP.connect(nGain); nGain.connect(comp); nNz.start();
+
+      // Dual-band realistic rubber tire screech (prevents thin single-frequency whistle!)
+      const sq = a.createBufferSource(); sq.buffer = NB; sq.loop = true;
+      const sf1 = a.createBiquadFilter(); sf1.type = 'bandpass'; sf1.frequency.value = 1480; sf1.Q.value = 6.5;
+      const sf2 = a.createBiquadFilter(); sf2.type = 'bandpass'; sf2.frequency.value = 2350; sf2.Q.value = 8.0;
+      const sg2 = a.createGain(); sg2.gain.value = 0;
+      sq.connect(sf1); sq.connect(sf2); sf1.connect(sg2); sf2.connect(sg2); sg2.connect(a.destination); sq.start();
+
+      eng = { a, out, fLow, gLow, fMid, gMid, fHi, gHi, masterLP, vSub, vF1, vF2, v15, v20, v30, lfo, lfoG, bp, ng, revOsc, revBP, revG, nLP, nGain, sf1, sf2, sg: sg2, prevShift: 0, prevBf: 0 };
     } catch (e) { eng = null; }
     return eng;
   }
   function engineUpdate(car, throt, dt) {
     const e = engineInit(); if (!e) return;
-    const t = e.a.currentTime, ph = car && car._ph;
+    const t = e.a.currentTime, ph = car && car._ph, sp = car ? specOf(car) : BASE;
     const live = !!(car && ph && !ph.dead && S.carState === 'driving' && on && !(window.__viHud && __viHud.state.menuOpen));
-    const rpm = live ? ph.rpm : 0, f = rpm / 60 * 3; // V12 half-order fundamental
+    const rpm = live ? ph.rpm : 0;
+    const rpmN = clampN((rpm - sp.idle) / Math.max(1, sp.red - sp.idle), 0, 1.05);
+    const f = Math.max(22, (rpm / 60) * 1.5); // True V12 fundamental (30Hz idle -> 210Hz @ 8400 RPM!)
     const thr = Math.max(0, throt);
+    const revOn = live && car.spd < -0.35;
+    const nitroOn = !!(live && car._nitroActive);
+
     if (live) {
-      e.o1.frequency.setTargetAtTime(f, t, 0.03); e.o2.frequency.setTargetAtTime(f * 2.01, t, 0.03);
-      e.o3.frequency.setTargetAtTime(f * 0.5, t, 0.03); e.o4.frequency.setTargetAtTime(f * 6, t, 0.03);
-      e.lp.frequency.setTargetAtTime(380 + thr * 2600 + rpm * 0.22, t, 0.05);
-      e.bp.frequency.setTargetAtTime(600 + rpm * 0.35, t, 0.05);
-      e.ng.gain.setTargetAtTime(0.012 + thr * 0.03, t, 0.05);
+      // Smooth pitch-coupled twin-bank V12 harmonics
+      e.vSub.o.frequency.setTargetAtTime(f * 0.5, t, 0.025);
+      e.vF1.o.frequency.setTargetAtTime(f, t, 0.025);
+      e.vF2.o.frequency.setTargetAtTime(f * 1.007, t, 0.025);
+      e.v15.o.frequency.setTargetAtTime(f * 1.5, t, 0.025);
+      e.v20.o.frequency.setTargetAtTime(f * 2.003, t, 0.025);
+      e.v30.o.frequency.setTargetAtTime(f * 3.0, t, 0.025);
+
+      // Morph formants organically with RPM & throttle load (deep idle burble -> ferocious Italian F1 wail at 8000 RPM!)
+      e.fLow.frequency.setTargetAtTime(145 + rpmN * 240 + thr * 95, t, 0.04);
+      e.fMid.frequency.setTargetAtTime(310 + rpmN * 480 + thr * 160, t, 0.04);
+      e.fHi.frequency.setTargetAtTime(980 + rpmN * 1650 + (nitroOn ? 400 : 0), t, 0.04);
+      e.gHi.gain.setTargetAtTime(0.08 + Math.pow(rpmN, 1.7) * (0.48 + thr * 0.42), t, 0.045);
+      e.masterLP.frequency.setTargetAtTime(750 + thr * 1950 + rpmN * 2100 + (nitroOn ? 900 : 0), t, 0.04);
+      e.v30.g.gain.setTargetAtTime(0.04 + Math.pow(rpmN, 2.0) * 0.24, t, 0.05);
+
+      // Lumpy idle cam-pulse fades out cleanly above 2500 RPM
+      e.lfo.frequency.setTargetAtTime(7.5 + rpmN * 14, t, 0.06);
+      e.lfoG.gain.setTargetAtTime((1 - clampN(rpmN * 2.5, 0, 1)) * 0.14, t, 0.06);
+
+      // Intake air roar
+      e.bp.frequency.setTargetAtTime(520 + rpm * 0.28 + thr * 450, t, 0.05);
+      e.ng.gain.setTargetAtTime(0.015 + thr * 0.045 + rpmN * 0.028, t, 0.05);
+
+      // Authentic reverse straight-cut gear whine
+      const revSpd = revOn ? Math.min(1, Math.abs(car.spd) / 16) : 0;
+      e.revOsc.frequency.setTargetAtTime(340 + revSpd * 880, t, 0.04);
+      e.revBP.frequency.setTargetAtTime(650 + revSpd * 1100, t, 0.04);
+      e.revG.gain.setTargetAtTime(revOn ? (0.04 + revSpd * 0.11) : 0, t, 0.05);
+
+      // Fire crisp DCT shift ignition-cut pop & high-RPM lift-off crackle synced to exhaust flames!
+      if ((ph.shiftT > 0.08 && e.prevShift <= 0.08) || (car._backfireT > 0.16 && e.prevBf <= 0.16)) {
+        exhaustPop(0.55 + rpmN * 0.45);
+      }
+      e.prevShift = ph.shiftT || 0;
+      e.prevBf = car._backfireT || 0;
     }
-    const vol = live ? (0.045 + thr * 0.085) * (ph.shiftT > 0 ? 0.55 : 1) * state.vol : 0;
-    e.out.gain.setTargetAtTime(vol, t, 0.06);
-    const slip = live ? clampN((Math.max(ph.slipR, ph.slipF * 0.7) - 0.09) * 2.4, 0, 1) * clampN(Math.hypot(car.vx, car.vz) / 10, 0, 1) : 0;
-    e.sg.gain.setTargetAtTime(slip * 0.09 * state.vol, t, 0.05);
-    e.sf.frequency.setTargetAtTime(1700 + slip * 900, t, 0.08);
+
+    // Master engine gain with momentary DCT shift ignition cut
+    const loadBoost = thr * 0.095 + rpmN * 0.055 + (nitroOn ? 0.04 : 0);
+    const vol = live ? (0.065 + loadBoost) * (ph.shiftT > 0.04 ? 0.42 : 1.0) * state.vol : 0;
+    e.out.gain.setTargetAtTime(vol, t, 0.045);
+
+    // Visceral Nitrous afterburner jet roar
+    e.nLP.frequency.setTargetAtTime(nitroOn ? (440 + rpmN * 520) : 320, t, 0.05);
+    e.nGain.gain.setTargetAtTime(nitroOn ? 0.18 * state.vol : 0, t, 0.05);
+
+    // Dual-band modulated rubber tire screech
+    const slip = live ? clampN((Math.max(ph.slipR, ph.slipF * 0.65) - 0.11) * 2.3, 0, 1) * clampN(Math.hypot(car.vx, car.vz) / 9, 0, 1) : 0;
+    e.sg.gain.setTargetAtTime(slip * 0.075 * state.vol, t, 0.045);
+    e.sf1.frequency.setTargetAtTime(1250 + slip * 480, t, 0.07);
+    e.sf2.frequency.setTargetAtTime(2050 + slip * 720, t, 0.07);
   }
   function crashSound(dv) {
     const v = clampN(dv / 18, 0.08, 1) * state.vol;

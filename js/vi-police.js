@@ -96,13 +96,38 @@
     L.pR.material.opacity = r ? 0.55 : 0.04; L.pB.material.opacity = b ? 0.55 : 0.04;
   }
 
-  /* ---------- officers (SWAT GLB if loaded, procedural fallback) ---------- */
-  const OFF = { tpl: null, clips: null };
+  /* ---------- officers (SWAT GLB + real 3D MK-18 Assault Rifle + 2-hand IK aim) ---------- */
+  const OFF = { tpl: null, clips: null, rifleTpl: null };
   function cloneSkinned(src) {
     const sl = new Map(), cl = new Map(), c = src.clone();
     (function par(a, b) { sl.set(b, a); cl.set(a, b); for (let i = 0; i < a.children.length; i++) par(a.children[i], b.children[i]); })(src, c);
     c.traverse(n => { if (!n.isSkinnedMesh) return; const s = sl.get(n); n.skeleton = s.skeleton.clone(); n.bindMatrix.copy(s.bindMatrix); n.skeleton.bones = s.skeleton.bones.map(b => cl.get(b)); n.bind(n.skeleton, n.bindMatrix); });
     return c;
+  }
+  const gunMat = new THREE.MeshStandardMaterial({ color: 0x1b1e26, metalness: 0.78, roughness: 0.30 });
+  const gunAccMat = new THREE.MeshStandardMaterial({ color: 0x353b48, metalness: 0.65, roughness: 0.38 });
+  const mFlashMat = new THREE.SpriteMaterial({ map: poolTex, color: lin(0xffb84a).multiplyScalar(4.0), transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+  function makeFallbackRifle() {
+    const rg = new THREE.Group();
+    const rec = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.085, 0.34), gunMat); rec.position.set(0, 0.02, 0); rg.add(rec);
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.36, 8).rotateX(Math.PI / 2), gunAccMat); bar.position.set(0, 0.032, 0.33); rg.add(bar);
+    const stk = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.095, 0.22), gunMat); stk.position.set(0, 0.005, -0.26); rg.add(stk);
+    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.16, 0.06), gunAccMat); mag.position.set(0, -0.085, 0.06); mag.rotation.x = 0.22; rg.add(mag);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.11, 0.048), gunMat); grip.position.set(0, -0.065, -0.09); grip.rotation.x = -0.26; rg.add(grip);
+    const opt = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.045, 0.11), gunAccMat); opt.position.set(0, 0.082, -0.01); rg.add(opt);
+    return rg;
+  }
+  function buildOfficerRifle() {
+    const w = new THREE.Group();
+    const mesh = OFF.rifleTpl ? OFF.rifleTpl.clone(true) : makeFallbackRifle();
+    w.add(mesh);
+    const gripR = new THREE.Object3D(); gripR.position.set(0, -0.048, -0.09); w.add(gripR);
+    const gripL = new THREE.Object3D(); gripL.position.set(0, -0.015, 0.12); w.add(gripL);
+    const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.028, 0.48); w.add(muzzle);
+    const flash = new THREE.Sprite(mFlashMat); flash.scale.set(0.32, 0.32, 1); flash.visible = false; flash.raycast = () => {};
+    muzzle.add(flash);
+    w.userData = { gripR, gripL, muzzle, flash };
+    return w;
   }
   try {
     const ld = new THREE.GLTFLoader(); { const dl = new THREE.DRACOLoader(); dl.setDecoderPath('assets/vendor/three/draco/'); ld.setDRACOLoader(dl); }
@@ -110,23 +135,52 @@
       const m = gl.scene; m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; if (o.material) { o.material.envMapIntensity = 0.6; } } });
       OFF.tpl = m; OFF.clips = {}; gl.animations.forEach(a => (OFF.clips[a.name.toLowerCase()] = a));
     }, undefined, () => {});
+    ld.load('assets/models/weapons/rifle.glb', gl => {
+      const rm = gl.scene;
+      rm.traverse(o => {
+        if (!o.isMesh) return;
+        o.castShadow = true; o.frustumCulled = false;
+        if (o.material) { o.material.envMapIntensity = 1.05; o.material.roughness = Math.min(0.55, o.material.roughness ?? 0.42); }
+      });
+      rm.scale.setScalar(1.06);
+      rm.position.set(0, 0.015, 0.06);
+      OFF.rifleTpl = rm;
+      // Hot-upgrade any already-spawned officers onto the real 3D rifle GLB!
+      for (const o of PO.foot) {
+        if (!o.weapon || o.weapon._hasGLB) continue;
+        while (o.weapon.children.length > 3) o.weapon.remove(o.weapon.children[0]);
+        o.weapon.add(rm.clone(true));
+        o.weapon._hasGLB = true;
+      }
+    }, undefined, () => {});
   } catch (e) {}
-  const gunGeo = new THREE.BoxGeometry(0.05, 0.11, 0.24), gunMat = new THREE.MeshStandardMaterial({ color: 0x15161a, metalness: 0.7, roughness: 0.35 });
   const hitGeo = new THREE.BoxGeometry(0.62, 1.82, 0.42).translate(0, 0.91, 0), hitMat = new THREE.MeshBasicMaterial({ visible: false });
+  const _offV1 = new THREE.Vector3(), _offV2 = new THREE.Vector3(), _offV3 = new THREE.Vector3(), _offV4 = new THREE.Vector3();
+  const _offUp = new THREE.Vector3(0, 1, 0), _offFwd = new THREE.Vector3(), _offR = new THREE.Vector3(), _offL = new THREE.Vector3();
   function makeOfficer(x, z, yaw) {
-    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = yaw;
-    const o = { g, hp: 100, dead: 0, panic: 0, flinch: 0, fallRoll: 0, ragdoll: false, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, spinZ: 0, cop: true, state: 'chase', fireT: rnd(0.6, 1.4), arrestT: 0, mixer: null, acts: {} };
+    const gy = typeof gY === 'function' ? gY(x, z) : 0;
+    const g = new THREE.Group(); g.position.set(x, gy, z); g.rotation.y = yaw;
+    const o = { g, hp: 100, dead: 0, panic: 0, flinch: 0, fallRoll: 0, ragdoll: false, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, spinZ: 0, cop: true, state: 'chase', fireT: rnd(0.6, 1.4), arrestT: 0, mixer: null, acts: {}, aimK: 0, flashT: 0, bones: null };
     if (OFF.tpl) {
       const m = cloneSkinned(OFF.tpl); m.rotation.y = Math.PI; g.add(m);
       o.mixer = new THREE.AnimationMixer(m);
       for (const k of ['idle', 'walk', 'run']) if (OFF.clips[k]) { const a = o.mixer.clipAction(OFF.clips[k]); a.play(); a.weight = k === 'idle' ? 1 : 0; o.acts[k] = a; }
-      const hand = m.getObjectByName('mixamorigRightHand') || m.getObjectByName('mixamorig:RightHand');
-      if (hand) { const gm = new THREE.Mesh(gunGeo, gunMat); gm.position.set(0, 9, 3); gm.scale.setScalar(100); hand.add(gm); }
-      o.arm = m.getObjectByName('mixamorigRightArm') || m.getObjectByName('mixamorig:RightArm');
-      o.spine = m.getObjectByName('mixamorigSpine2') || m.getObjectByName('mixamorig:Spine2');
+      const b = n => m.getObjectByName('mixamorig:' + n) || m.getObjectByName('mixamorig' + n) || m.getObjectByName(n);
+      o.bones = {
+        hips: b('Hips'), spine: b('Spine2'), head: b('Head'),
+        rArm: b('RightArm'), rFore: b('RightForeArm'), rHand: b('RightHand'),
+        lArm: b('LeftArm'), lFore: b('LeftForeArm'), lHand: b('LeftHand')
+      };
+      o.arm = o.bones.rArm;
+      o.spine = o.bones.spine;
     } else if (typeof human === 'function') {
       const h = human(0x1d2a44, 0x141a26, 0xc89a78, 0x1a120c); g.add(h); o.h = h;
     }
+    const weapon = buildOfficerRifle();
+    weapon._hasGLB = !!OFF.rifleTpl;
+    weapon.position.set(-0.16, 1.24, 0.34);
+    g.add(weapon);
+    o.weapon = weapon;
     const hb = new THREE.Mesh(hitGeo, hitMat); g.add(hb);
     g.userData.kind = 'npc'; g.userData.npc = o;
     scene.add(g); targets.push(g);
@@ -900,6 +954,7 @@
       const o = PO.foot[i], g = o.g;
       if (o.mixer) o.mixer.update(dt);
       if (o.dead) {
+        if (o.weapon && o.weapon.userData.flash) o.weapon.userData.flash.visible = false;
         if (!o.counted) { o.counted = true; PO.copKills++; bump('Officer down! Officer down!'); }
         o.dead += dt;
         g.rotation.x += (-1.5 - g.rotation.x) * Math.min(1, dt * 7);
@@ -931,17 +986,64 @@
       // keep out of walls
       let nx = g.position.x + (ex / (de || 1)) * spd * dt, nz = g.position.z + (ez / (de || 1)) * spd * dt;
       for (const c of cols) { if (c.length >= 6 && (c[4] > 1.6 || c[5] < 0.35)) continue; if (nx > c[0] - 0.4 && nx < c[1] + 0.4 && nz > c[2] - 0.4 && nz < c[3] + 0.4) { nx = g.position.x; nz = g.position.z; break; } }
-      g.position.x = nx; g.position.z = nz; g.position.y = 0;
+      g.position.x = nx; g.position.z = nz;
+      g.position.y = typeof gY === 'function' ? gY(nx, nz) : 0;
       const face = Math.atan2(ex, ez); let e = face - g.rotation.y; e = Math.atan2(Math.sin(e), Math.cos(e)); g.rotation.y += e * Math.min(1, dt * 8);
       blend(o, spd > 4 ? 'run' : spd > 0.5 ? 'walk' : 'idle', dt);
       if (o.mixer) o.acts.run && (o.acts.run.timeScale = 1.05);
-      // aim pose: raise the gun arm when engaging
-      const aiming = sees && (lethal || d < 6);
-      if (o.arm && aiming) { o.arm.rotation.x = -0.15; o.arm.rotation.z = 1.25; o.arm.rotation.y = 0.15; }
+      // Real 3D Tactical Rifle placement + two-handed IK grip onto rifle gripR & gripL!
+      const aiming = sees && (lethal || d < 14);
+      o.aimK = (o.aimK || 0) + ((aiming ? 1 : 0) - (o.aimK || 0)) * Math.min(1, dt * 10);
+      if (o.weapon) {
+        const ak = o.aimK;
+        const bob = spd > 0.5 ? Math.sin(t * (spd > 4 ? 11 : 7)) * 0.025 * (1 - ak * 0.6) : Math.sin(t * 2.2) * 0.008;
+        // Blend cleanly from tactical low-ready across chest (ak=0) -> crisp shouldered combat aim (ak=1)
+        o.weapon.position.set(
+          -0.11 - ak * 0.05,
+          1.16 + ak * 0.22 + bob,
+          0.32 + ak * 0.14
+        );
+        o.weapon.rotation.set(
+          (1 - ak) * 0.28,
+          (1 - ak) * 0.52,
+          (1 - ak) * 0.18
+        );
+        if (o.flashT > 0) {
+          o.flashT -= dt;
+          if (o.weapon.userData.flash) {
+            o.weapon.userData.flash.visible = o.flashT > 0;
+            o.weapon.userData.flash.material.rotation = Math.random() * 6.28;
+          }
+        }
+        // Lock BOTH SWAT hands firmly onto the rifle's grip & handguard via 2-bone IK!
+        if (o.bones && o.bones.rArm && o.bones.lArm && window.__viChar && __viChar.ik2) {
+          g.updateMatrixWorld(true);
+          const B = o.bones;
+          _offFwd.set(Math.sin(g.rotation.y), 0, Math.cos(g.rotation.y));
+          _offR.set(-_offFwd.z, 0, _offFwd.x);
+          _offL.copy(_offR).negate();
+          const hips = B.hips.getWorldPosition(_offV1);
+          const rT = o.weapon.userData.gripR.getWorldPosition(_offV2);
+          const lT = o.weapon.userData.gripL.getWorldPosition(_offV3);
+          __viChar.ik2(B.rArm, B.rFore, B.rHand, rT, _offV4.copy(hips).addScaledVector(_offR, 0.65).addScaledVector(_offUp, -0.22).addScaledVector(_offFwd, -0.35));
+          __viChar.ik2(B.lArm, B.lFore, B.lHand, lT, _offV4.copy(hips).addScaledVector(_offL, 0.65).addScaledVector(_offUp, -0.25).addScaledVector(_offFwd, -0.30));
+        }
+      }
       if (o.h && typeof pose === 'function') pose(o.h, t * 8, spd > 0.5 ? 1 : 0, spd > 4 ? 0.8 : 0, false, t, 0);
       if (sees && lethal && d <= shootRange) {
         o.fireT -= dt;
-        if (o.fireT <= 0) { o.fireT = aggrLethal ? rnd(0.28, 0.65) : rnd(0.4, 0.9); copShot(g.position.x + Math.sin(g.rotation.y) * 0.5, 1.45, g.position.z + Math.cos(g.rotation.y) * 0.5, d, pSpd, false); }
+        if (o.fireT <= 0) {
+          o.fireT = aggrLethal ? rnd(0.28, 0.65) : rnd(0.4, 0.9);
+          o.flashT = 0.08;
+          let mx = g.position.x + Math.sin(g.rotation.y) * 0.55, my = g.position.y + 1.42, mz = g.position.z + Math.cos(g.rotation.y) * 0.55;
+          if (o.weapon && o.weapon.userData.muzzle) {
+            o.weapon.updateMatrixWorld(true);
+            o.weapon.userData.muzzle.getWorldPosition(_offV2);
+            mx = _offV2.x; my = _offV2.y; mz = _offV2.z;
+            if (o.weapon.userData.flash) o.weapon.userData.flash.visible = true;
+          }
+          copShot(mx, my, mz, d, pSpd, false);
+        }
       }
       // arrest: NEVER attempt arrest in lethal mode (5+ stars)
       if (!lethal && !aggrLethal && d < 3.2 && pSpd < 1.6) arrestHold = true;

@@ -1111,16 +1111,35 @@ const walk = tex(cv(128, 128, (g, W, H) => {
 const dash = tex(cv(64, 8, g => { g.fillStyle = '#f3c93a'; g.fillRect(0, 0, 34, 8); }), 1, 1);
 const solid = tex(cv(8, 8, g => { g.fillStyle = '#eee'; g.fillRect(0, 0, 8, 8); }));
 const sw = std({ map: walk, roughness: 0.85 });
-const blockGeo = new THREE.BoxGeometry(60, 0.3, 60);
+// Real-world 15 cm sidewalk slab: bottom at y=0.00 (road), TOP surface at EXACTLY y=0.15 (matches gY & every pedestrian!)
+const blockGeo = new THREE.BoxGeometry(60, 0.15, 60);
+const curbMat = std({ color: 0xc2bbb2, roughness: 0.78, metalness: 0.04 });
+const curbHGeo = new THREE.BoxGeometry(60.16, 0.162, 0.28);
+const curbVGeo = new THREE.BoxGeometry(0.28, 0.162, 60.16);
+const blkCount = (2 * N + 1) * (2 * N + 1);
+const curbH = new THREE.InstancedMesh(curbHGeo, curbMat, blkCount * 2);
+const curbV = new THREE.InstancedMesh(curbVGeo, curbMat, blkCount * 2);
+curbH.receiveShadow = curbV.receiveShadow = true;
+const _cm = new THREE.Object3D();
+let _ci = 0;
 
 for (let i = -N; i <= N; i++) {
   for (let j = -N; j <= N; j++) {
+    const cx = i * P, cz = j * P;
     const b = new THREE.Mesh(blockGeo, sw);
-    b.position.set(i * P, 0.15, j * P);
+    b.position.set(cx, 0.075, cz);
     b.receiveShadow = true;
     scene.add(b);
+    for (const s of [-1, 1]) {
+      _cm.position.set(cx, 0.081, cz + s * 29.94); _cm.rotation.set(0, 0, 0); _cm.scale.set(1, 1, 1); _cm.updateMatrix();
+      curbH.setMatrixAt(_ci, _cm.matrix);
+      _cm.position.set(cx + s * 29.94, 0.081, cz); _cm.updateMatrix();
+      curbV.setMatrixAt(_ci, _cm.matrix);
+      _ci++;
+    }
   }
 }
+scene.add(curbH, curbV);
 
 const L = (2 * N + 2) * P;
 for (let k = -N - 1; k <= N; k++) {
@@ -2124,7 +2143,7 @@ function bootWorldCars() {
   spawnTrafficCars(makeFn);
   if (CAR_TEMPLATE) {
     const hero = makeGLBCar(HERO_SPEC);
-    hero.g.position.set(6, 0, 27); hero.g.rotation.y = -Math.PI / 2;
+    hero.g.position.set(6, 0.15, 27); hero.g.rotation.y = -Math.PI / 2;
     heroCar = hero;
   }
 }
@@ -5153,14 +5172,14 @@ updAmmoUI();
 frame();
 </script>
 <script src="js/vice-gta.js?v=10a"></script>
-<script src="js/vi-world.js?v=10c"></script>
-<script src="js/vi-city.js?v=8a"></script>
+<script src="js/vi-world.js?v=11a"></script>
+<script src="js/vi-city.js?v=11b"></script>
 <script src="js/vi-perf.js?v=8a"></script>
 <script src="js/vi-hud.js?v=8a"></script>
-<script src="js/vi-drive.js?v=10c"></script>
-<script src="js/vi-police.js?v=8a"></script>
+<script src="js/vi-drive.js?v=11a"></script>
+<script src="js/vi-police.js?v=11b"></script>
 <script src="js/vi-character.js?v=10b"></script>
-<script src="js/vi-crowd.js?v=8a"></script>
+<script src="js/vi-crowd.js?v=11b"></script>
 <script src="js/vi-drivers.js?v=8a"></script>
 <script src="js/vi-wanted.js?v=10a"></script>
 <script src="js/vi-weapons.js?v=8a"></script>

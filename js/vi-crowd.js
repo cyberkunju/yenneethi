@@ -40,25 +40,80 @@
     return dst;
   }
 
-  /* ---------- clips: keep rotations + the pelvis translation (re-based to each avatar's own pelvis rest) ---------- */
+  /* ---------- clips: keep rotations + vertical Bip01 walk-bounce (strip horizontal root drift!) ---------- */
+  const _rootWalkSpeed = {};
   function clipsFor(id, lib, rigScene, tpl) {
+    const bip = tpl.getObjectByName('Bip01'), rigBip = rigScene.getObjectByName('Bip01');
+    const bip0 = bip ? bip.position.clone() : new V3();
+    const rigBip0 = rigBip ? rigBip.position.clone() : new V3();
+    const dyBip = bip0.y - rigBip0.y;
     const pel = tpl.getObjectByName('Bip01_Pelvis'), rigPel = rigScene.getObjectByName('Bip01_Pelvis');
-    const d = pel && rigPel ? pel.position.clone().sub(rigPel.position) : new V3();
+    const dPel = pel && rigPel ? pel.position.clone().sub(rigPel.position) : new V3();
     const out = {};
     for (const c of lib) {
       const name = c.name.replace(/^[fm]_/, '');
       const tracks = [];
       for (const t of c.tracks) {
         if (t.name.endsWith('.position')) {
-          if (!/Bip01_Pelvis\.position$/.test(t.name)) continue;
-          const v = t.values.slice();
-          for (let i = 0; i < v.length; i += 3) { v[i] += d.x; v[i + 1] += d.y; v[i + 2] += d.z; }
-          tracks.push(new THREE.VectorKeyframeTrack(t.name, t.times, v));
-        } else if (!t.name.endsWith('.scale')) tracks.push(t);
+          if (/^Bip01\.position$/.test(t.name)) {
+            // Measure authentic ground-truth mocap travel distance along Z before locking horizontal X/Z in-place!
+            const src = t.values;
+            if (src.length >= 6 && (name === 'walk_neutral_01' || name === 'run_neutral')) {
+              const dist = Math.hypot(src[src.length - 3] - src[0], src[src.length - 1] - src[2]);
+              const spd = dist / Math.max(0.1, c.duration);
+              if (spd > 0.6 && spd < 7.5) _rootWalkSpeed[id[0] + (name === 'run_neutral' ? 'run' : 'walk')] = spd;
+            }
+            const v = src.slice();
+            for (let i = 0; i < v.length; i += 3) {
+              v[i] = bip0.x;
+              v[i + 1] = v[i + 1] + dyBip; // preserve real human vertical walk bob!
+              v[i + 2] = bip0.z;
+            }
+            tracks.push(new THREE.VectorKeyframeTrack(t.name, t.times, v));
+          } else if (/Bip01_Pelvis\.position$/.test(t.name)) {
+            const v = t.values.slice();
+            for (let i = 0; i < v.length; i += 3) { v[i] += dPel.x; v[i + 1] += dPel.y; v[i + 2] += dPel.z; }
+            tracks.push(new THREE.VectorKeyframeTrack(t.name, t.times, v));
+          }
+          continue;
+        }
+        if (!t.name.endsWith('.scale')) tracks.push(t);
       }
       out[name] = new THREE.AnimationClip(name, c.duration, tracks);
     }
     return out;
+  }
+
+  // Calibrate exact sole-to-ground offset per avatar across walk_neutral_01 so shoes NEVER sink or float!
+  const _soleY = {};
+  function calibrateSole(id, tpl, clip) {
+    if (!clip) return 0;
+    const m = cloneSkinned(tpl);
+    const mixer = new THREE.AnimationMixer(m), act = mixer.clipAction(clip); act.play();
+    const bones = ['Bip01_L_Toe0', 'Bip01_R_Toe0', 'Bip01_L_Foot', 'Bip01_R_Foot'].map(n => m.getObjectByName(n)).filter(Boolean);
+    if (!bones.length) { act.stop(); mixer.uncacheRoot(m); return 0; }
+    let minY = Infinity;
+    const p = new V3();
+    for (let i = 0; i <= 18; i++) {
+      mixer.setTime((i / 18) * clip.duration);
+      m.updateMatrixWorld(true);
+      for (const b of bones) {
+        b.getWorldPosition(p);
+        if (p.y < minY) minY = p.y;
+      }
+    }
+    // Use actual lowest toe joint (or ankle - 7cm) so shoe soles rest 100% flush on the y=0.15 concrete pavers!
+    const toeBones = ['Bip01_L_Toe0', 'Bip01_R_Toe0'].map(n => m.getObjectByName(n)).filter(Boolean);
+    const useBones = toeBones.length ? toeBones : bones;
+    minY = Infinity;
+    for (let i = 0; i <= 14; i++) {
+      mixer.setTime((i / 14) * clip.duration);
+      m.updateMatrixWorld(true);
+      for (const b of useBones) { b.getWorldPosition(p); if (p.y < minY) minY = p.y; }
+    }
+    act.stop(); mixer.uncacheRoot(m);
+    const wantMin = toeBones.length ? 0.022 : 0.085;
+    return Number.isFinite(minY) ? Math.max(-0.08, Math.min(0.06, wantMin - minY)) : 0;
   }
 
   // ground speed of a locomotion clip: mean backward speed of the planted foot in the model frame
@@ -149,7 +204,9 @@
       la: inner.getObjectByName('Bip01_L_UpperArm'), lf: inner.getObjectByName('Bip01_L_Forearm'), lh: inner.getObjectByName('Bip01_L_Hand'),
       ra: inner.getObjectByName('Bip01_R_UpperArm'), rf: inner.getObjectByName('Bip01_R_Forearm'), rh: inner.getObjectByName('Bip01_R_Hand')
     };
-    const P = { id, g: id[0], holder, inner, mixer, acts, fingers, armBones, cur: null, acc: 0, frame: (Math.random() * 3) | 0, deadT: -1, limp: null, ragBones: null };
+    const baseY = _soleY[id] || 0;
+    inner.position.y = baseY;
+    const P = { id, g: id[0], holder, inner, baseY, mixer, acts, fingers, armBones, cur: null, acc: 0, frame: (Math.random() * 3) | 0, deadT: -1, limp: null, ragBones: null };
     return P;
   }
   function act(P, name) {
@@ -281,9 +338,10 @@
     ST.visible++;
     const d = sph.center.distanceTo(cam.position);
     P.acc += dt;
-    const every = d > 65 ? 5 : d > 32 ? 3 : d > 16 ? 2 : 1;
+    // Full 60 Hz smooth leg stride for all pedestrians within 28 m so legs NEVER stutter or skate!
+    const every = d > 68 ? 4 : d > 38 ? 2 : 1;
     if ((frameNo + P.frame) % every) return 0;
-    if (ST.animated >= animBudget && d > 14) return 0;
+    if (ST.animated >= animBudget && d > 22) return 0;
     const t = P.acc; P.acc = 0; ST.animated++;
     return t;
   }
@@ -295,15 +353,15 @@
   function dressPed(n, i) {
     const list = i % 2 ? CAST.m : CAST.f, id = list[(i >> 1) % list.length];
     const P = person(id);
-    P.inner.position.y = 0; // stand cleanly ON TOP of the y=0.15 sidewalk surface (never sunk!)
+    P.inner.position.y = P.baseY; // calibrated shoe soles flush on the y=0.15 sidewalk surface!
     P.inner.rotation.y = 0;
     const keep = new Set(); P.holder.traverse(o => keep.add(o));
     n.g.add(P.holder);
     hideProcedural(n.g, keep);
     n.viP = P;
-    // walk the loop at the clip's own pace (± 12 %) so feet don't skate
-    const wv = ST.speeds[P.g + 'walk'] || 1.35;
-    n.s = Math.sign(n.s || 1) * wv * rnd(0.88, 1.12);
+    // walk the loop at the clip's exact mocap speed (± 10 %) so feet plant solidly with zero sliding!
+    const wv = ST.speeds[P.g + 'walk'] || 1.38;
+    n.s = Math.sign(n.s || 1) * wv * rnd(0.90, 1.10);
     play(P, 'walk_neutral_01', 0, Math.random() * 2);
     P.mixer.update(0.016); relaxArms(P, n.g, false); curlFingers(P, 0.48);
     ST.peds.push(n);
@@ -319,7 +377,7 @@
       if (g.visible) stepLimp(P, n, dt);
       return;
     }
-    if (P.deadT >= 0) { P.deadT = -1; P.limp = null; P.inner.position.y = 0; play(P, 'walk_neutral_01', 0, Math.random()); P.mixer.update(0.016); relaxArms(P, g, false); curlFingers(P, 0.48); }
+    if (P.deadT >= 0) { P.deadT = -1; P.limp = null; P.inner.position.y = P.baseY; play(P, 'walk_neutral_01', 0, Math.random()); P.mixer.update(0.016); relaxArms(P, g, false); curlFingers(P, 0.48); }
     const t = shouldAnimate(P, g, dt); if (!t) return;
     const pmul = n.panic > 0 ? 2.4 : 1, v = Math.abs(n.s) * pmul * (n.flinch > 0 ? 0.25 : 1);
     const run = v > 2.6, name = run ? 'run_neutral' : 'walk_neutral_01';
@@ -424,13 +482,15 @@
       ST.templates[id] = m;
       const lib = id[0] === 'f' ? af : am;
       ST.clips[id] = clipsFor(id, lib.animations, lib.scene, m);
+      _soleY[id] = calibrateSole(id, m, ST.clips[id].walk_neutral_01);
     });
     for (const gk of ['f', 'm']) {
       const id = CAST[gk].find(x => ST.templates[x]); if (!id) continue;
       const P = person(id);
-      // measured planted-foot speed, accepted only inside a human range (the Biped clips lift the heel early, which can under-read)
-      const w = strideSpeed(P.inner, ST.clips[id].walk_neutral_01), r = strideSpeed(P.inner, ST.clips[id].run_neutral);
-      ST.speeds[gk + 'walk'] = w > 0.9 && w < 2.0 ? w : 1.35;
+      // Prefer exact Bip01 root-motion travel speed from mocap; fall back to foot plant estimator
+      const w = _rootWalkSpeed[gk + 'walk'] || strideSpeed(P.inner, ST.clips[id].walk_neutral_01);
+      const r = _rootWalkSpeed[gk + 'run'] || strideSpeed(P.inner, ST.clips[id].run_neutral);
+      ST.speeds[gk + 'walk'] = w > 0.9 && w < 2.2 ? w : 1.38;
       ST.speeds[gk + 'run'] = r > 2.5 && r < 6 ? r : 3.6;
     }
     // CAST filtered to what actually loaded
@@ -452,7 +512,7 @@
       frameNo++; ST.visible = 0; ST.animated = 0;
       limpBudget = 3;
       const tier = window.__viPerf && __viPerf.hwTier;
-      animBudget = tier === 'discrete' ? 32 : tier === 'integrated' ? 20 : 14;
+      animBudget = tier === 'discrete' ? 40 : tier === 'integrated' ? 28 : 20;
       cam.updateMatrixWorld(); pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); frus.setFromProjectionMatrix(pm);
       const d = Math.min(dt, 0.1);
       for (const n of ST.peds) updPed(n, d);

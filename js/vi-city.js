@@ -595,8 +595,8 @@
       craneBeacons.forEach(b => b.visible = bl);
       // cars ride up onto sidewalk blocks instead of sinking into them
       for (let i = 0; i < allCars.length; i++) {
-        const g = allCars[i].g, y = gY(g.position.x, g.position.z) > 0 ? 0.3 : 0;
-        g.position.y += (y - g.position.y) * Math.min(1, dt * 10);
+        const g = allCars[i].g, y = gY(g.position.x, g.position.z);
+        g.position.y += (y - g.position.y) * Math.min(1, dt * 12);
       }
     } catch (e) { console.warn('vi city', e); }
   };

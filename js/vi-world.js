@@ -224,9 +224,10 @@
   roadMat.color = lin(0x9a989e); roadMat.envMapIntensity = 0.85;
   wetify(roadMat, 0.011, 1.0, 1.0);
   ground.material = roadMat;
-  const pav = pbr('concrete_pavers', 14, 14);
-  Object.assign(sw, pav, { roughness: 1, metalness: 0, envMapIntensity: 0.55 }); sw.color = lin(0xd8d4d0);
-  wetify(sw, 0.02, 0.55, 0.6);
+  // True real-world metric concrete paver tiling (28×28 over 60m ≈ realistic 2.1m stone sheet, zero stretching!)
+  const pav = pbr('concrete_pavers', 28, 28);
+  Object.assign(sw, pav, { roughness: 1, metalness: 0, envMapIntensity: 0.52, normalScale: new THREE.Vector2(0.75, 0.75) }); sw.color = lin(0xdcd6ce);
+  wetify(sw, 0.022, 0.45, 0.5);
   const sandT = pbr('coast_sand_01', 220, 9);
   sand.material = new THREE.MeshStandardMaterial(Object.assign({ roughness: 1, metalness: 0 }, sandT));
   const bark = pbr('palm_bark', 1, 3);
