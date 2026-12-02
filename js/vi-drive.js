@@ -23,11 +23,11 @@
 
   /* ---------- 1. Vehicle specs (metric, SI) ---------- */
   const BASE = {
-    m: 1690, Iz: 2950, a: 1.32, b: 1.38, h: 0.47, track: 1.69,
-    mu: 1.22, B: 9.2, C: 1.42, rr: 0.013, drag: 0.42, down: 0.85,
-    torque: 608, peak: 5600, idle: 950, red: 8400, power: 455000, eff: 0.86,
-    gears: [3.15, 2.18, 1.62, 1.27, 1.03, 0.84], fd: 4.18, rw: 0.345, rev: 3.2,
-    brake: 1.18, bias: 0.62, steerMax: 0.58, tc: 0.82, hull: 0.98, health: 1000
+    m: 1690, Iz: 2750, a: 1.32, b: 1.38, h: 0.47, track: 1.69,
+    mu: 1.34, B: 9.8, C: 1.46, rr: 0.012, drag: 0.39, down: 0.92,
+    torque: 650, peak: 5600, idle: 950, red: 8400, power: 485000, eff: 0.88,
+    gears: [3.15, 2.18, 1.62, 1.27, 1.03, 0.84], fd: 4.18, rw: 0.345, rev: 3.65, revMax: 19.5,
+    brake: 2.75, bias: 0.60, steerMax: 0.66, tc: 0.86, hull: 0.98, health: 1000
   };
   const SPEC = {
     hero: Object.assign({}, BASE),
@@ -164,61 +164,96 @@
       const psi = g.rotation.y, s = Math.sin(psi), co = Math.cos(psi);
       let u = c.vx * s + c.vz * co, v = c.vx * co - c.vz * s, r = ph.r;
       const au = Math.abs(u);
-      // steering: speed-sensitive lock + counter-steer assist
-      const lock = sp.steerMax / (1 + Math.pow(au / 21, 2) * 1.7);
+      // Responsive GTA VI steering: generous cornering lock, fast rack turn-in/recenter, light stability assist
+      const lock = sp.steerMax / (1 + Math.pow(au / 32, 2) * 0.95);
       let dTarget = inp.steer * lock;
-      const beta = au > 4 ? Math.atan2(v, au) : 0;
-      if (inp.assist !== false && au > 6 && Math.abs(beta) > 0.04) dTarget += clampN(beta * 0.62, -0.32, 0.32) * (inp.hb ? 0.5 : 1);
-      ph.delta += clampN(dTarget - ph.delta, -4.2 * h, 4.2 * h);
+      const beta = au > 8 ? Math.atan2(v, au) : 0;
+      if (inp.assist !== false && u > 12 && Math.abs(beta) > 0.08 && Math.abs(inp.steer) < 0.15) {
+        dTarget += clampN(beta * 0.26, -0.18, 0.18) * (inp.hb ? 0.35 : 1);
+      }
+      const rackRate = Math.abs(inp.steer) > 0.05 ? 6.8 : 9.2;
+      ph.delta += clampN(dTarget - ph.delta, -rackRate * h, rackRate * h);
       const dl = ph.delta, cd = Math.cos(dl), sd = Math.sin(dl);
       // loads
       const dn = sp.down * u * u;
       let Fzf = sp.m * G * sp.b / L - sp.m * ph.ax * sp.h / L + dn * 0.46;
       let Fzr = sp.m * G * sp.a / L + sp.m * ph.ax * sp.h / L + dn * 0.54;
-      Fzf = Math.max(Fzf, 0.12 * sp.m * G); Fzr = Math.max(Fzr, 0.12 * sp.m * G);
-      // drivetrain
+      Fzf = Math.max(Fzf, 0.18 * sp.m * G); Fzr = Math.max(Fzr, 0.18 * sp.m * G);
+      // Crisp GTA VI Drivetrain + Instant Carbon-Ceramic Braking + Fast Reverse (zero dead-zone!)
       let Fdrive = 0, Fbf = 0, Fbr = 0;
       const gr = sp.gears[ph.gear - 1], wheelRpm = au / sp.rw * 60 / (2 * Math.PI);
       const throt = inp.throt;
-      const reversing = (throt < 0 && u < 0.8) || u < -0.5;
-      if (reversing && throt < 0) {
-        ph.rpm = lerp(ph.rpm, clampN(sp.idle + wheelRpm * sp.rev * sp.fd, sp.idle, sp.red * 0.6), 0.2);
-        Fdrive = u > -10 ? throt * torqueAt(sp, ph.rpm) * sp.rev * sp.fd * sp.eff / sp.rw * 0.55 : 0;
-      } else if (throt < 0) {
-        const B = sp.brake * sp.m * G * -throt;
-        Fbf = Math.min(B * sp.bias, sp.mu * Fzf * 0.98); Fbr = Math.min(B * (1 - sp.bias), sp.mu * Fzr * 0.98); // ABS
-      }
-      if (!reversing) {
-        // auto gearbox
+      const brakingFwd = (throt < -0.05 && u > 0.85);
+      const brakingRev = (throt > 0.05 && u < -0.45);
+      const drivingRev = (throt < -0.05 && u <= 0.85);
+      const drivingFwd = (throt > 0.05 && u >= -0.45);
+
+      if (brakingFwd || brakingRev) {
+        // High-authority carbon-ceramic ABS brakes: stops smoothly & fast from any speed!
+        const B = sp.brake * sp.m * G * Math.abs(throt);
+        Fbf = B * sp.bias;
+        Fbr = B * (1 - sp.bias);
+        ph.rpm = lerp(ph.rpm, Math.max(sp.idle, wheelRpm * gr * sp.fd * 0.8), 0.18);
+      } else if (drivingRev) {
+        // Immediate punchy supercar Reverse gear (up to ~70 km/h, zero waiting!)
+        const rMax = sp.revMax || 19.5;
+        const rRpm = clampN(sp.idle + 2400 + wheelRpm * sp.rev * sp.fd, sp.idle, sp.red * 0.86);
+        ph.rpm = lerp(ph.rpm, rRpm, 0.32);
+        if (u > -rMax) {
+          const revCurve = clampN(1 - Math.abs(u) / (rMax * 1.08), 0.3, 1.0);
+          Fdrive = throt * torqueAt(sp, ph.rpm) * sp.rev * sp.fd * sp.eff / sp.rw * 1.32 * revCurve;
+        }
+      } else if (drivingFwd) {
+        // Auto 6-speed gearbox with crisp upshift/downshift & nitro thrust
         let rpm = wheelRpm * gr * sp.fd;
-        if (ph.gear === 1 && throt > 0) rpm = Math.max(rpm, sp.idle + throt * 3800 * clampN(1 - au / 14, 0, 1)); // clutch slip on launch
+        if (ph.gear === 1) rpm = Math.max(rpm, sp.idle + throt * 4000 * clampN(1 - au / 14, 0, 1));
         rpm = Math.max(rpm, sp.idle);
         if (ph.shiftT <= 0) {
-          if (rpm > sp.red * 0.94 && ph.gear < sp.gears.length) { ph.gear++; ph.shiftT = 0.16; }
-          else if (ph.gear > 1 && rpm < sp.red * 0.42 && wheelRpm * sp.gears[ph.gear - 2] * sp.fd < sp.red * 0.86) { ph.gear--; ph.shiftT = 0.12; }
+          if (rpm > sp.red * 0.94 && ph.gear < sp.gears.length) {
+            ph.gear++; ph.shiftT = 0.14;
+            if (c === S.inCar) c._backfireT = 0.18; // crisp exhaust pop on redline upshift!
+          } else if (ph.gear > 1 && rpm < sp.red * 0.42 && wheelRpm * sp.gears[ph.gear - 2] * sp.fd < sp.red * 0.86) {
+            ph.gear--; ph.shiftT = 0.10;
+          }
         }
         ph.rpm = lerp(ph.rpm, Math.min(rpm, sp.red + 80), 0.35);
         ph.shiftT -= h;
-        if (throt > 0 && ph.shiftT <= 0 && ph.rpm < sp.red) {
-          const nk = inp.nitro ? 1.42 : 1;
+        if (ph.shiftT <= 0 && ph.rpm < sp.red) {
+          const nk = inp.nitro ? 1.52 : 1;
           const Ft = torqueAt(sp, ph.rpm) * gr * sp.fd * sp.eff / sp.rw * nk;
-          Fdrive = Math.min(Ft, sp.power * nk * hpK / Math.max(au, 2.5)) * throt;
+          Fdrive = Math.min(Ft, sp.power * nk * hpK / Math.max(au, 2.2)) * throt;
         }
+      } else {
+        // Coasting: smooth downshift + high-RPM lift-off exhaust crackle
+        let rpm = Math.max(sp.idle, wheelRpm * gr * sp.fd);
+        if (ph.gear > 1 && rpm < sp.red * 0.38) ph.gear--;
+        if (ph.rpm > 6200 && ph._prevThrot > 0.4 && c === S.inCar) c._backfireT = 0.22;
+        ph.rpm = lerp(ph.rpm, rpm, 0.22);
+        ph.shiftT = Math.max(0, ph.shiftT - h);
       }
-      if (inp.hb) Fbr = Math.max(Fbr, sp.mu * Fzr * 0.95);
+      ph._prevThrot = throt;
+      if (inp.hb) Fbr = Math.max(Fbr, sp.mu * Fzr * 1.15);
       // front axle in wheel frame
       const ufw = u * cd + (v + sp.a * r) * sd, vfw = -u * sd + (v + sp.a * r) * cd;
-      const af = Math.atan2(vfw, Math.max(Math.abs(ufw), 2.2));
+      const af = Math.atan2(vfw, Math.max(Math.abs(ufw), 2.0));
       const limF = sp.mu * Fzf;
-      const Fxf = -Math.sign(ufw) * Math.min(Fbf, limF);
-      const Fyf = -limF * tyre(af, sp.B, sp.C) * Math.sqrt(Math.max(0, 1 - (Fxf / limF) ** 2));
-      // rear axle + friction circle (longitudinal first: power / brake oversteer emerges)
-      const vr = v - sp.b * r, ar = Math.atan2(vr, Math.max(au, 2.2));
-      const muR = inp.hb ? sp.mu * 0.48 : sp.mu, limR = muR * Fzr;
+      const Fxf = (brakingFwd || brakingRev)
+        ? -Math.sign(u || ufw) * Math.min(Fbf, limF * 1.65)
+        : -Math.sign(ufw) * Math.min(Fbf, limF);
+      const Fyf = -limF * tyre(af, sp.B, sp.C) * Math.sqrt(Math.max(0.18, 1 - Math.min(0.82, (Fxf / (limF * 1.65)) ** 2)));
+      // rear axle + friction circle (braking NEVER nerfed by traction control!)
+      const vr = v - sp.b * r, ar = Math.atan2(vr, Math.max(au, 2.0));
+      const muR = inp.hb ? sp.mu * 0.44 : sp.mu, limR = muR * Fzr;
       let Fxr = Fdrive - Math.sign(u) * Fbr;
-      const tcCap = inp.hb ? limR : limR * sp.tc;
-      if (Math.abs(Fxr) > tcCap) { ph.spinR = Math.min(1, (Math.abs(Fxr) - tcCap) / tcCap); Fxr = Math.sign(Fxr) * tcCap; } else ph.spinR *= 0.9;
-      const Fyr = -limR * tyre(ar, sp.B, sp.C) * Math.sqrt(Math.max(0, 1 - (Fxr / limR) ** 2));
+      if (!brakingFwd && !brakingRev) {
+        const tcCap = inp.hb ? limR : (drivingRev ? limR * 1.25 : limR * sp.tc);
+        if (Math.abs(Fxr) > tcCap) { ph.spinR = Math.min(1, (Math.abs(Fxr) - tcCap) / tcCap); Fxr = Math.sign(Fxr) * tcCap; }
+        else ph.spinR *= 0.9;
+      } else {
+        Fxr = -Math.sign(u) * Math.min(Fbr, limR * 1.65);
+        ph.spinR *= 0.85;
+      }
+      const Fyr = -limR * tyre(ar, sp.B, sp.C) * Math.sqrt(Math.max(0.18, 1 - Math.min(0.82, (Fxr / (limR * 1.65)) ** 2)));
       // resistances
       const Fdrag = -sp.drag * u * au - (au > 0.05 ? Math.sign(u) * sp.rr * sp.m * G : 0);
       // equations of motion (car frame: x fwd, y left)
@@ -226,17 +261,23 @@
       const Fy = Fyr + Fyf * cd + Fxf * sd;
       const Mz = sp.a * (Fyf * cd + Fxf * sd) - sp.b * Fyr;
       const axl = Fx / sp.m, ayl = Fy / sp.m;
+      const prevU = u;
       u += (axl + v * r) * h; v += (ayl - u * r) * h; r += (Mz / sp.Iz) * h;
-      // low-speed: blend towards the kinematic model so the car parks cleanly
-      if (Math.abs(u) < 3) {
-        const k = 1 - Math.abs(u) / 3, rk = u * Math.tan(dl) / L;
-        r = lerp(r, rk, k * 0.6); v *= 1 - k * 0.5;
-        if (throt === 0 && Math.abs(u) < 0.25) u *= 0.6;
-        if (inp.hb && Math.abs(u) < 1) u *= 0.8;
+      // Clean stop snap when braking crosses zero (no micro-oscillation)
+      if (brakingFwd && prevU > 0 && u < 0) { u = 0; v *= 0.5; }
+      if (brakingRev && prevU < 0 && u > 0) { u = 0; v *= 0.5; }
+      // Low-speed & reverse kinematic blend so parking, tight turns & reversing feel ultra-crisp
+      const kinLim = u < 0 ? 7.5 : 4.2;
+      if (Math.abs(u) < kinLim) {
+        const k = 1 - Math.abs(u) / kinLim, rk = u * Math.tan(dl) / L;
+        r = lerp(r, rk, k * (u < 0 ? 0.78 : 0.65));
+        v *= 1 - k * 0.55;
+        if (throt === 0 && Math.abs(u) < 0.35) u *= 0.55;
+        if (inp.hb && Math.abs(u) < 1.2) u *= 0.72;
       }
-      r *= 1 - h * 0.35; // tyre relaxation / yaw damping
-      ph.ax = lerp(ph.ax, axl, 0.08); ph.ay = lerp(ph.ay, ayl + 0 * r, 0.08);
-      ph.slipR = Math.max(Math.abs(ar) * (au > 4 ? 1 : 0), ph.spinR * 0.6, inp.hb && au > 4 ? 0.3 : 0);
+      r *= 1 - h * 0.38; // tyre relaxation / yaw damping
+      ph.ax = lerp(ph.ax, axl, 0.10); ph.ay = lerp(ph.ay, ayl, 0.10);
+      ph.slipR = Math.max(Math.abs(ar) * (au > 4 ? 1 : 0), ph.spinR * 0.6, inp.hb && au > 4 ? 0.35 : 0);
       ph.slipF = Math.abs(af) * (au > 4 ? 1 : 0);
       g.rotation.y = psi + r * h; ph.r = r;
       const s2 = Math.sin(g.rotation.y), c2 = Math.cos(g.rotation.y);
@@ -458,7 +499,7 @@
           if (c._wreckT > 25 && far && !c._ph.dead) restoreTraffic(c);
         }
       }
-      // player car HUD: real gear + rpm
+      // player car HUD: real gear + rpm + hot nitro exhaust ember stream + backfire pop decay
       const car = S.inCar;
       if (car && car._ph && S.carState === 'driving') {
         const ph = car._ph, sp = specOf(car);
@@ -466,7 +507,39 @@
         if (UI.carGear) UI.carGear.textContent = rev ? 'R' : Math.hypot(car.vx, car.vz) < 0.8 && lastThrot <= 0 ? 'N' : String(ph.gear);
         if (UI.rpmFill) UI.rpmFill.style.width = clampN(ph.rpm / sp.red * 100, 8, 100).toFixed(0) + '%';
         state.health = ph.health / sp.health;
-        lastThrot = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+        const brkH = Boolean(keys.KeyS || keys.ArrowDown), gasH = Boolean(keys.KeyW || keys.ArrowUp);
+        lastThrot = brkH ? -1 : (gasH ? 1 : 0);
+        if (car._backfireT > 0) car._backfireT = Math.max(0, car._backfireT - dt);
+        // Emit hot glowing fire embers directly out of the Ferrari's exact triple exhaust tips during nitro!
+        if (car._nitroActive || (car._backfireT > 0 && Math.random() < 0.6)) {
+          const cg = car.g, sy = Math.sin(cg.rotation.y), cy = Math.cos(cg.rotation.y);
+          const tips = car.exhaustTips || [-0.115, 0, 0.115];
+          const exY = (car.exhaustPos ? car.exhaustPos.y : 0.285);
+          const exZ = (car.exhaustPos ? car.exhaustPos.z : -2.14);
+          const tipX = tips[(Math.random() * tips.length) | 0];
+          const wx = cg.position.x + sy * exZ + cy * tipX;
+          const wz = cg.position.z + cy * exZ - sy * tipX;
+          // Sharp flying hot exhaust embers (small & crisp so the 3 volumetric Mach-diamond jet flames stay razor-clear!)
+          const jetSpd = car._nitroActive ? 14.0 : 7.0;
+          emit(fireMat, wx, exY + (Math.random() - 0.5) * 0.03, wz,
+            car.vx - sy * jetSpd + (Math.random() - 0.5) * 1.6,
+            0.25 + Math.random() * 0.65,
+            car.vz - cy * jetSpd + (Math.random() - 0.5) * 1.6,
+            car._nitroActive ? 0.065 + Math.random() * 0.045 : 0.05,
+            car._nitroActive ? 0.13 + Math.random() * 0.08 : 0.09,
+            -0.65);
+          // Subtle rear asphalt orange-blue glow flash via permanent fxPoint pool when not in gun muzzle flash
+          if (window.__viLights && __viLights.fxPoint && __viLights.fxPoint.intensity < 2.2) {
+            __viLights.fxPoint.color.setHex(car._nitroActive ? 0xff7a28 : 0xffaa44);
+            __viLights.fxPoint.position.set(wx - sy * 0.35, 0.42, wz - cy * 0.35);
+            __viLights.fxPoint.intensity = car._nitroActive ? (1.6 + Math.random() * 0.6) : 0.9;
+            __viLights.fxPoint.distance = 8;
+            car._nitroLightOn = true;
+          }
+        } else if (car._nitroLightOn && window.__viLights && __viLights.fxPoint) {
+          __viLights.fxPoint.intensity = 0;
+          car._nitroLightOn = false;
+        }
         if (ph.dead && S.carState === 'driving') { S.hp = 0; }
       }
       engineUpdate(car, lastThrot, dt);

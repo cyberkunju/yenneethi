@@ -165,7 +165,9 @@ body.vi #ads-ring { border-color: rgba(255,255,255,.55) !important; box-shadow: 
 #vx-radio .tr { font: 500 12px var(--vi-ui) !important; color: rgba(255,255,255,.75) !important; letter-spacing: 1px !important; margin-top: 4px; }
 #vx-radio .dots i.on { background: var(--vi-pink) !important; box-shadow: 0 0 8px var(--vi-pink) !important; }
 #vx-phone { top: auto !important; bottom: calc(var(--vi-safe-b) + 120px) !important; right: var(--vi-safe-r) !important; }
-.vx-note { border-radius: 12px !important; background: var(--vi-slate) !important; font-family: var(--vi-ui) !important; }
+.vx-note { border-radius: 10px !important; background: rgba(16, 18, 28, .62) !important; border: 1px solid rgba(255,255,255,.10) !important;
+  -webkit-backdrop-filter: blur(10px) !important; backdrop-filter: blur(10px) !important; font-family: var(--vi-ui) !important;
+  box-shadow: 0 6px 20px rgba(0,0,0,.32) !important; }
 #vx-bonus .t { font-size: 40px !important; color: #fff !important; -webkit-text-stroke: 1.6px #14070e !important; }
 #vx-bonus .s { font: 600 13px var(--vi-ui) !important; letter-spacing: 2.5px !important; }
 #vx-grade { z-index: 1 !important; }
@@ -263,20 +265,42 @@ body.vi #ads-ring { border-color: rgba(255,255,255,.55) !important; box-shadow: 
   #vi-stars svg { width: 14px; height: 14px; }
   #vi-weapon svg { width: 52px; height: 22px; }
   #vi-ammo { font-size: 14px; gap: 6px; }
-  #vi-obj { margin-top: 2px; min-width: 148px; max-width: 190px; padding: 5px 8px; gap: 7px; border-radius: 8px; }
-  #vi-obj .ic { width: 22px; height: 22px; flex-basis: 22px; }
-  #vi-obj .ic svg { width: 13px; height: 13px; }
-  #vi-obj .tt { font-size: 10.5px; }
-  #vi-obj .ds { font-size: 10px; }
-  #vi-turn { margin-bottom: 4px; border-radius: 7px; }
-  #vi-turn .tx { padding: 4px 8px; }
-  #vi-turn .t1 { font-size: 11px; } #vi-turn .t2 { font-size: 9.5px; } #vi-turn .ar { width: 32px; }
-  #vi-turn .ar svg { width: 17px; height: 17px; }
-  #vi-sub { font-size: 12px; line-height: 1.3; bottom: 10px; max-width: calc(100vw - 340px); width: auto; }
-  #vi-area { right: auto; left: 50%; bottom: auto; top: 42px; transform: translateX(-50%) translateY(-4px); text-align: center; }
+  #vi-obj { margin-top: 2px; min-width: 124px; max-width: 162px; padding: 4px 7px; gap: 6px; border-radius: 7px;
+    background: rgba(16,18,28,.54); border-color: rgba(255,255,255,.09); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 4px 14px rgba(0,0,0,.28); }
+  #vi-obj .ic { width: 18px; height: 18px; flex-basis: 18px; }
+  #vi-obj .ic svg { width: 11px; height: 11px; }
+  #vi-obj .tt { font-size: 9.5px; letter-spacing: .3px; }
+  #vi-obj .ds { font-size: 8.5px; margin-top: 1px; }
+  #vi-obj .pb { height: 2px; margin-top: 4px; }
+  #vi-turn { margin-bottom: 4px; border-radius: 7px; background: rgba(18,20,30,.64); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  #vi-turn .tx { padding: 3.5px 7px; }
+  #vi-turn .t1 { font-size: 10px; } #vi-turn .t2 { font-size: 8.5px; } #vi-turn .ar { width: 28px; }
+  #vi-turn .ar svg { width: 15px; height: 15px; }
+  #vi-sub { font-size: 10.5px; line-height: 1.28; bottom: 8px; max-width: calc(100vw - 340px); width: auto;
+    padding: 3px 9px; border-radius: 999px; background: rgba(8,10,18,.44); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  #vi-area { right: auto; left: 50%; bottom: auto; top: 38px; transform: translateX(-50%) translateY(-4px); text-align: center; opacity: .88; }
   #vi-area.show { transform: translateX(-50%); }
-  #vi-area .a1 { font-size: 16px; }
-  #vi-area .a2 { font-size: 10px; margin-top: 1px; }
+  #vi-area .a1 { font-size: 14px; letter-spacing: 1.4px; }
+  #vi-area .a2 { font-size: 9px; margin-top: 1px; opacity: .78; }
+  /* Sleek compact semi-transparent mobile Mission Passed & Side Phone Alerts — NEVER overlap controls! */
+  #vi-banner { top: 24%; }
+  #vi-banner .b1 { font-size: clamp(28px, 5.4vw, 44px); -webkit-text-stroke: 1.2px #2a1205; opacity: .94; }
+  #vi-banner .b2 { font-size: 10px; letter-spacing: 2px; margin-top: 4px; }
+  #vx-bonus { top: 24% !important; }
+  #vx-bonus .t { font-size: 24px !important; -webkit-text-stroke: 1px #14070e !important; }
+  #vx-bonus .s { font-size: 9.5px !important; letter-spacing: 1.8px !important; }
+  #vx-phone { top: 38px !important; bottom: auto !important; left: 50% !important; right: auto !important;
+    transform: translateX(-50%) !important; width: min(230px, 46vw) !important; gap: 4px !important; z-index: 36 !important; }
+  #vx-phone .vx-note:not(:last-child) { display: none !important; }
+  .vx-note { padding: 5px 8px !important; gap: 7px !important; border-radius: 9px !important;
+    background: rgba(14,16,26,.54) !important; border: 1px solid rgba(255,255,255,.10) !important;
+    transform: translateY(-16px) !important; }
+  .vx-note.in { transform: translateY(0) !important; }
+  .vx-note .ic { flex: 0 0 22px !important; height: 22px !important; border-radius: 6px !important; font-size: 11px !important; }
+  .vx-note .ap { font-size: 8px !important; letter-spacing: 1px !important; }
+  .vx-note .tx { font-size: 9.5px !important; line-height: 1.25 !important; margin-top: 1px !important; }
+  #vi-heli-lock { top: 38px !important; padding: 3px 9px !important; font-size: 9.5px !important;
+    background: rgba(176,18,32,.64) !important; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 
   /* Mobile Landscape Menu: compact scrollable left rail + full-height scrollable right pane (NEVER 0px!) */
   #vi-menu .rail {

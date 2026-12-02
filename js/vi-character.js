@@ -472,18 +472,24 @@
   #vi-dio-tags{position:fixed;inset:0;z-index:32;pointer-events:none;display:none}
   #vi-dio-tags.show{display:block}
   .vi-dtag{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;cursor:pointer;
-    padding:5px 13px;border-radius:999px;background:rgba(12,14,24,.78);border:1.5px solid rgba(255,255,255,.26);
-    color:rgba(255,255,255,.88);font:800 12px/1 "Barlow Condensed",Oswald,sans-serif;letter-spacing:2px;
-    text-transform:uppercase;backdrop-filter:blur(8px);transition:transform .16s,background .16s,border-color .16s,box-shadow .16s;
-    box-shadow:0 6px 20px rgba(0,0,0,.5)}
-  .vi-dtag:hover{transform:translate(-50%,-106%) scale(1.06);border-color:#ff9a4a}
-  .vi-dtag.sel{background:linear-gradient(90deg,rgba(255,79,163,.92),rgba(255,154,74,.92));color:#12081c;border-color:#fff;
-    box-shadow:0 8px 26px rgba(255,95,150,.55)}
-  .vi-dtag small{display:block;font:600 9px/1.2 Inter,sans-serif;letter-spacing:.9px;opacity:.85;margin-top:2px;text-align:center}`;
+    padding:4px 6px 5px;border:0;border-radius:0;background:transparent;
+    color:rgba(255,255,255,.76);font:800 15px/1 "Barlow Condensed",Oswald,sans-serif;letter-spacing:3.6px;
+    text-transform:uppercase;text-shadow:0 2px 10px rgba(0,0,0,.92),0 0 2px rgba(0,0,0,.85);
+    transition:transform .2s cubic-bezier(.2,.9,.2,1),color .2s,opacity .2s;opacity:.82}
+  .vi-dtag::after{content:"";display:block;height:2px;width:24px;margin:5px auto 0;border-radius:2px;
+    background:rgba(255,255,255,.35);transition:width .24s cubic-bezier(.2,.9,.2,1),background .24s,box-shadow .24s}
+  .vi-dtag:hover{transform:translate(-50%,-108%);color:#fff;opacity:1}
+  .vi-dtag:hover::after{width:40px;background:#ff9a4a}
+  .vi-dtag.sel{color:#fff;opacity:1}
+  .vi-dtag.sel::after{width:46px;background:linear-gradient(90deg,#ff4fa3,#ff9a4a);box-shadow:0 0 12px rgba(255,92,168,.8)}
+  .vi-dtag small{display:block;font:600 8.5px/1.2 Inter,sans-serif;letter-spacing:2px;color:rgba(255,240,248,.68);
+    margin-top:4px;text-align:center;text-shadow:0 1px 6px rgba(0,0,0,.95)}
+  .vi-dtag.sel small{color:#ff9ac8;font-weight:700}
+  @media (max-height: 480px) { .vi-dtag{font-size:13px;letter-spacing:2.8px} .vi-dtag small{font-size:7.5px} }`;
   document.head.appendChild(dioCss);
   const dioWrap = document.createElement('div'); dioWrap.id = 'vi-dio-tags';
-  dioWrap.innerHTML = `<button class="vi-dtag" data-k="lucy" type="button">LUCY<small>CLICK TO SELECT</small></button>
-    <button class="vi-dtag" data-k="jason" type="button">JASON<small>CLICK TO SELECT</small></button>`;
+  dioWrap.innerHTML = `<button class="vi-dtag" data-k="lucy" type="button">LUCY<small>SELECT</small></button>
+    <button class="vi-dtag" data-k="jason" type="button">JASON<small>SELECT</small></button>`;
   document.body.appendChild(dioWrap);
   const dioTags = { lucy: dioWrap.querySelector('[data-k="lucy"]'), jason: dioWrap.querySelector('[data-k="jason"]') };
   Object.entries(dioTags).forEach(([k, btn]) => {
@@ -495,14 +501,15 @@
   });
 
   const dioRings = {};
-  const ringGeo = new THREE.RingGeometry(0.42, 0.50, 36).rotateX(-Math.PI / 2);
+  const ringGeo = new THREE.RingGeometry(0.36, 0.39, 36).rotateX(-Math.PI / 2);
   for (const k of ['lucy', 'jason']) {
-    const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xff6f91, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }));
+    const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xff6f91, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }));
     m.visible = false; m.renderOrder = 3;
     scene.add(m); dioRings[k] = m;
   }
 
   let inTitleDiorama = false;
+  const hiddenDioNpcs = new Set();
   const _dProj = new V3(), _dRay = new THREE.Raycaster(), _dNdc = new THREE.Vector2();
   const _dFwd = new V3(), _dRight = new V3(), _dLeft = new V3();
 
@@ -526,12 +533,15 @@
     if (!inTitleDiorama) return;
     inTitleDiorama = false;
     dioWrap.classList.remove('show');
+    for (const n of hiddenDioNpcs) { if (n && n.g) n.g.visible = true; }
+    hiddenDioNpcs.clear();
     for (const k of ['lucy', 'jason']) {
       dioRings[k].visible = false;
       const C = CH.chars[k]; if (!C) continue;
       pl.add(C.model);
       C.model.position.set(0, 0, 0);
       C.model.rotation.set(0, 0, 0);
+      C.inner.rotation.set(0, 0, 0);
       C.model.visible = (k === CH.active);
     }
     gun.visible = !S.inCar;
@@ -555,10 +565,26 @@
     dioWrap.classList.toggle('show', !!showTags);
 
     const cp = heroCar.g.position;
-    // Frame Lucy (left of Ferrari nose) and Jason (right of Ferrari rear) BOTH 100% head-to-toe clear of the car!
+    // Keep random street pedestrians out of the hero title diorama frame so nobody photobombs behind Jason/Lucy!
+    if (typeof npcs !== 'undefined') {
+      for (let i = 0; i < npcs.length; i++) {
+        const n = npcs[i];
+        if (!n || !n.g || n.cop) continue;
+        const dx = n.g.position.x - cp.x, dz = n.g.position.z - cp.z;
+        if (dx * dx + dz * dz < 14 * 14) {
+          if (n.g.visible) { n.g.visible = false; hiddenDioNpcs.add(n); }
+        } else if (hiddenDioNpcs.has(n)) {
+          n.g.visible = true; hiddenDioNpcs.delete(n);
+        }
+      }
+    }
+
+    // Authentic GTA VI promotional diorama:
+    //  - LUCY leaned casually back against the red Ferrari's front hood / front-left fender (left hand resting on hood, right hand on hip)
+    //  - JASON leaned coolly against the Ferrari's rear-left quarter panel / flank (right hand resting on rear haunch, left hand relaxed)
     const spots = {
-      lucy:  { x: cp.x - 2.65, z: cp.z + 0.10 },
-      jason: { x: cp.x + 2.75, z: cp.z + 0.95 }
+      lucy:  { x: cp.x - 1.92, z: cp.z + 1.04, yawOff: -0.14, leanX: -0.15, leanZ: 0.05 },
+      jason: { x: cp.x + 1.24, z: cp.z + 1.14, yawOff:  0.22, leanX: -0.12, leanZ: -0.09 }
     };
     for (const k of ['lucy', 'jason']) {
       const C = CH.chars[k]; if (!C) continue;
@@ -567,35 +593,75 @@
       C.model.visible = true;
       C.model.position.set(sp.x, gy, sp.z);
       const yawToCam = Math.atan2(cam.position.x - sp.x, cam.position.z - sp.z);
-      C.model.rotation.set(0, yawToCam, 0);
+      const bodyYaw = yawToCam + sp.yawOff;
+      C.model.rotation.set(0, bodyYaw, 0);
       weights(C, dt, { idle: 1 });
       C.mixer.update(dt);
       C.inner.position.set(0, C.baseY, 0);
-      C.inner.rotation.set(0, 0, 0);
+      C.inner.rotation.set(sp.leanX, 0, sp.leanZ);
       C.model.updateMatrixWorld(true);
 
-      // Relaxed confident hero idle posture (natural arms hanging close to hips, subtle elbow bend)
       const B = C.bones;
       if (B.Hips && B.LeftArm && B.RightArm) {
-        _dFwd.set(Math.sin(yawToCam), 0, Math.cos(yawToCam));
+        _dFwd.set(Math.sin(bodyYaw), 0, Math.cos(bodyYaw));
         _dRight.set(-_dFwd.z, 0, _dFwd.x);
         _dLeft.copy(_dRight).negate();
-        const hips = B.Hips.getWorldPosition(new V3());
-        const breath = Math.sin((tt || 0) * 1.8 + (k === 'lucy' ? 0 : 1.7)) * 0.012;
-        ik2(B.LeftArm, B.LeftForeArm, B.LeftHand, hips.clone().addScaledVector(_dLeft, 0.21).addScaledVector(up, -0.10 + breath).addScaledVector(_dFwd, 0.06), tmp2.copy(hips).addScaledVector(_dLeft, 0.34).addScaledVector(up, -0.04).addScaledVector(_dFwd, -0.22));
-        ik2(B.RightArm, B.RightForeArm, B.RightHand, hips.clone().addScaledVector(_dRight, 0.21).addScaledVector(up, -0.10 + breath).addScaledVector(_dFwd, 0.06), tmp.copy(hips).addScaledVector(_dRight, 0.34).addScaledVector(up, -0.04).addScaledVector(_dFwd, -0.22));
-        orientHand(B, 'Left', up.clone().multiplyScalar(-0.95).addScaledVector(_dFwd, 0.24), _dFwd);
-        orientHand(B, 'Right', up.clone().multiplyScalar(-0.95).addScaledVector(_dFwd, 0.24), _dFwd);
-        curlHand(C, 'Left', 0.36); curlHand(C, 'Right', 0.36);
+        const breath = Math.sin((tt || 0) * 1.7 + (k === 'lucy' ? 0 : 1.9)) * 0.011;
+
+        if (k === 'lucy') {
+          // Relaxed forward knee bend + subtle weight shift against the front hood
+          if (B.RightUpLeg && B.RightLeg) {
+            rotW(B.RightUpLeg, _dRight, -0.16);
+            rotW(B.RightLeg, _dRight, 0.26);
+          }
+          if (B.Spine1) rotW(B.Spine1, _dRight, -0.06);
+          if (B.Head) rotW(B.Head, up, 0.16);
+          C.model.updateMatrixWorld(true);
+          const hips = B.Hips.getWorldPosition(new V3());
+          // Left hand rests directly onto the red Ferrari front hood!
+          const hoodPalm = new V3(cp.x - 1.56, gy + 0.77 + breath * 0.3, cp.z + 0.74);
+          const leftPole = hips.clone().addScaledVector(_dLeft, 0.55).addScaledVector(up, 0.08).addScaledVector(_dFwd, -0.25);
+          ik2(B.LeftArm, B.LeftForeArm, B.LeftHand, hoodPalm, leftPole);
+          orientHand(B, 'Left', new V3(0.4, -0.82, -0.4).normalize(), _dFwd);
+          // Right hand perched stylishly on her right hip
+          const hipPalm = hips.clone().addScaledVector(_dRight, 0.20).addScaledVector(up, 0.03 + breath).addScaledVector(_dFwd, 0.08);
+          const rightPole = hips.clone().addScaledVector(_dRight, 0.68).addScaledVector(up, 0.06).addScaledVector(_dFwd, -0.18);
+          ik2(B.RightArm, B.RightForeArm, B.RightHand, hipPalm, rightPole);
+          orientHand(B, 'Right', _dLeft.clone().multiplyScalar(0.55).addScaledVector(up, -0.78).addScaledVector(_dFwd, 0.25).normalize(), _dFwd);
+          curlHand(C, 'Left', 0.22); curlHand(C, 'Right', 0.45);
+        } else {
+          // Jason: cool slanted lean against the Ferrari rear-left flank
+          if (B.LeftUpLeg && B.LeftLeg) {
+            rotW(B.LeftUpLeg, _dRight, -0.14);
+            rotW(B.LeftLeg, _dRight, 0.22);
+          }
+          if (B.Spine1) rotW(B.Spine1, _dRight, -0.05);
+          if (B.Head) rotW(B.Head, up, -0.20);
+          C.model.updateMatrixWorld(true);
+          const hips = B.Hips.getWorldPosition(new V3());
+          // Right hand rests coolly back against the Ferrari rear quarter haunch!
+          const fenderPalm = new V3(cp.x + 1.18, gy + 0.90 + breath * 0.3, cp.z + 0.88);
+          const rightPole = hips.clone().addScaledVector(_dRight, 0.56).addScaledVector(up, 0.04).addScaledVector(_dFwd, -0.28);
+          ik2(B.RightArm, B.RightForeArm, B.RightHand, fenderPalm, rightPole);
+          orientHand(B, 'Right', new V3(-0.35, -0.85, -0.38).normalize(), _dFwd);
+          // Left hand relaxed near trouser pocket/thigh
+          const pocketPalm = hips.clone().addScaledVector(_dLeft, 0.21).addScaledVector(up, -0.07 + breath).addScaledVector(_dFwd, 0.09);
+          const leftPole = hips.clone().addScaledVector(_dLeft, 0.52).addScaledVector(up, -0.04).addScaledVector(_dFwd, -0.22);
+          ik2(B.LeftArm, B.LeftForeArm, B.LeftHand, pocketPalm, leftPole);
+          orientHand(B, 'Left', up.clone().multiplyScalar(-0.92).addScaledVector(_dFwd, 0.30), _dFwd);
+          curlHand(C, 'Left', 0.38); curlHand(C, 'Right', 0.24);
+        }
       }
 
-      // Glowing ground selection ring
+      // Whisper-subtle selection ground ring (no loud disc)
       const ring = dioRings[k];
-      ring.visible = true;
-      ring.position.set(sp.x, gy + 0.025, sp.z);
-      ring.material.color.setHex(sel ? 0xff6f91 : 0xd8e0f0);
-      ring.material.opacity = sel ? (0.68 + 0.22 * Math.sin((tt || 0) * 4.5)) : 0.28;
-      ring.scale.setScalar(sel ? 1.08 : 0.92);
+      ring.visible = sel;
+      if (sel) {
+        ring.position.set(sp.x, gy + 0.02, sp.z);
+        ring.material.color.setHex(0xff6f91);
+        ring.material.opacity = 0.28 + 0.14 * Math.sin((tt || 0) * 3.2);
+        ring.scale.setScalar(1.0);
+      }
     }
     updateDioramaTags();
   }
@@ -613,13 +679,13 @@
       const C = CH.chars[k], tag = dioTags[k];
       if (!C || !tag) continue;
       const p = C.model.position, sel = CH.active === k;
-      _dProj.set(p.x, p.y + ROSTER[k].height + 0.26, p.z).project(cam);
+      _dProj.set(p.x, p.y + ROSTER[k].height + 0.18, p.z).project(cam);
       if (_dProj.z < 1) {
         tag.style.left = ((_dProj.x * 0.5 + 0.5) * innerWidth).toFixed(1) + 'px';
         tag.style.top = ((-_dProj.y * 0.5 + 0.5) * innerHeight).toFixed(1) + 'px';
         tag.style.display = 'block';
         tag.classList.toggle('sel', sel);
-        tag.querySelector('small').textContent = sel ? 'SELECTED' : 'CLICK TO SELECT';
+        tag.querySelector('small').textContent = sel ? 'ACTIVE' : 'SELECT';
       } else tag.style.display = 'none';
     }
   }

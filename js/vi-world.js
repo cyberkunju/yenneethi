@@ -370,24 +370,59 @@
     g.save(); g.scale(1, 1); g.fillStyle = gr; g.fillRect(0, 0, W, H); g.restore();
   }));
   const blobMat = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, opacity: 0.9 });
-  const beamTex = new THREE.CanvasTexture(cv(128, 256, (g, W, H) => {
-    g.filter = 'blur(6px)';
+  const beamTex = new THREE.CanvasTexture(cv(256, 256, (g, W, H) => {
+    // PlaneGeometry rotated -PI/2 around X maps canvas TOP (y=0, UV v=1) to -Z (car nose!)
+    // and canvas BOTTOM (y=H, UV v=0) to +Z (far ahead down the road!).
+    // Draw twin authentic automotive projector cones fanning OUTWARD from the exact left & right headlights!
+    g.clearRect(0, 0, W, H);
+    g.filter = 'blur(8px)';
     for (const s of [-1, 1]) {
-      const gr = g.createLinearGradient(0, H, 0, 0); gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(0.5, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = gr; g.beginPath(); const cx = W / 2 + s * 22;
-      g.moveTo(cx - 8, H - 6); g.lineTo(cx + 8, H - 6); g.lineTo(cx + 34 + s * 12, 8); g.lineTo(cx - 34 + s * 12, 8); g.closePath(); g.fill();
+      const cx = W / 2 + s * 22; // matches ±0.64m headlight spacing on 7.6m wide plane
+      const gr = g.createLinearGradient(0, 4, 0, H - 6);
+      gr.addColorStop(0.0, 'rgba(255,252,240,0.96)');
+      gr.addColorStop(0.18, 'rgba(255,244,218,0.68)');
+      gr.addColorStop(0.55, 'rgba(255,236,204,0.28)');
+      gr.addColorStop(1.0, 'rgba(255,232,196,0)');
+      g.fillStyle = gr;
+      g.beginPath();
+      // Tight origin right at the left/right headlight lenses -> broad forward road throw!
+      g.moveTo(cx - 7, 4);
+      g.lineTo(cx + 7, 4);
+      g.lineTo(cx + 74 + s * 26, H - 6);
+      g.lineTo(cx - 74 + s * 26, H - 6);
+      g.closePath();
+      g.fill();
     }
+    // Warm overlapping center hotspot just ahead of the bumper
+    const hot = g.createRadialGradient(W / 2, 42, 4, W / 2, 68, 72);
+    hot.addColorStop(0, 'rgba(255,250,235,0.42)');
+    hot.addColorStop(1, 'rgba(255,245,220,0)');
+    g.fillStyle = hot;
+    g.fillRect(0, 0, W, H * 0.55);
     g.filter = 'none';
   }));
-  const beamMat = new THREE.MeshBasicMaterial({ map: beamTex, color: lin(0xfff0d8).multiplyScalar(0.55), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, fog: true });
+  const beamMat = new THREE.MeshBasicMaterial({ map: beamTex, color: lin(0xfff4e0).multiplyScalar(0.68), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, fog: true });
+  const hlFlareMat = new THREE.SpriteMaterial({ map: glowTex, color: lin(0xfff6e2).multiplyScalar(1.45), transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false });
   const blobGeo = new THREE.PlaneGeometry(2.4, 5.0).rotateX(-Math.PI / 2);
-  const beamGeo = new THREE.PlaneGeometry(6.5, 13).rotateX(-Math.PI / 2).translate(0, 0, 8.6);
+  // Start right at the headlight lenses (z = 2.05) and project 15.5m straight forward (+Z)!
+  const beamGeo = new THREE.PlaneGeometry(7.6, 15.5).rotateX(-Math.PI / 2).translate(0, 0, 2.05 + 15.5 / 2);
   function dressCar(c) {
     if (c._vi) return; c._vi = true;
     const blob = new THREE.Mesh(blobGeo, blobMat); blob.position.y = 0.03; blob.renderOrder = 1; c.g.add(blob);
-    const beam = new THREE.Mesh(beamGeo, beamMat); beam.position.y = 0.05; beam.renderOrder = 2; c.g.add(beam); c._beam = beam;
+    const beam = new THREE.Mesh(beamGeo, beamMat); beam.position.y = 0.055; beam.renderOrder = 2; c.g.add(beam); c._beam = beam;
+    // Crisp additive headlight lens glints anchored directly to left & right projector housings (no raycast!)
+    const flares = [];
+    for (const sx of [-0.64, 0.64]) {
+      const sp = new THREE.Sprite(hlFlareMat);
+      sp.position.set(sx, 0.57, 2.08);
+      sp.scale.set(0.24, 0.16, 1);
+      sp.raycast = () => {};
+      c.g.add(sp);
+      flares.push(sp);
+    }
+    c._hlFlares = flares;
   }
-  const spotL = new THREE.SpotLight(0xfff0dc, 0, 55, 0.42, 0.55, 1.4), spotR = spotL.clone();
+  const spotL = new THREE.SpotLight(0xfff4e0, 0, 68, 0.46, 0.68, 1.3), spotR = spotL.clone();
   const tL = new THREE.Object3D(), tR = new THREE.Object3D();
   spotL.target = tL; spotR.target = tR;
   let beamCar = null;
@@ -395,9 +430,9 @@
     if (beamCar === c) return; beamCar = c;
     [spotL, spotR, tL, tR].forEach(o => o.parent && o.parent.remove(o));
     if (!c) { spotL.intensity = spotR.intensity = 0; scene.add(spotL, spotR); return; }
-    spotL.position.set(0.62, 0.72, 2.15); spotR.position.set(-0.62, 0.72, 2.15);
-    tL.position.set(1.4, 0, 16); tR.position.set(-1.4, 0, 16);
-    c.g.add(spotL, spotR, tL, tR); spotL.intensity = spotR.intensity = 2.6;
+    spotL.position.set(0.64, 0.62, 2.08); spotR.position.set(-0.64, 0.62, 2.08);
+    tL.position.set(1.65, 0, 22); tR.position.set(-1.65, 0, 22);
+    c.g.add(spotL, spotR, tL, tR); spotL.intensity = spotR.intensity = 3.5;
   }
   scene.add(spotL, spotR); // compile the light count once at boot so entering a car never stalls
 
@@ -415,14 +450,26 @@
         outPass.uniforms.speed.value += (Math.min(1, Math.max(0, (v - 18) / 30)) - outPass.uniforms.speed.value) * Math.min(1, dt * 3);
       }
       wn.offset.x += dt * 0.012; wn.offset.y += dt * 0.006;
-      for (let i = 0; i < allCars.length; i++) { const c = allCars[i]; dressCar(c); c._beam.visible = c.isTraffic || c === S.inCar; }
+      for (let i = 0; i < allCars.length; i++) {
+        const c = allCars[i]; dressCar(c);
+        const onLit = c.isTraffic || c === S.inCar;
+        c._beam.visible = onLit;
+        if (c._hlFlares) for (let j = 0; j < c._hlFlares.length; j++) c._hlFlares[j].visible = onLit;
+      }
       mountBeams(S.inCar && S.carState === 'driving' ? S.inCar : null);
-      // title screen: borrow the (idle) headlight spots as a soft key + rim on the hero Ferrari
+      // title screen: borrow the (idle) headlight spots as a controlled warm key + rim on Lucy, Ferrari & Jason (never blowing out storefront!)
       const title = window.__viHud && !window.__viHud.state.started;
       if (!beamCar && heroCar) {
         const c = heroCar.g.position;
-        if (title) { spotL.position.set(cam.position.x, 5.5, cam.position.z + 1.5); tL.position.set(c.x, 0.4, c.z); spotL.angle = 0.5; spotL.intensity = 1.6; spotR.position.set(c.x + 7, 3.2, c.z - 6); tR.position.set(c.x, 0.6, c.z); spotR.intensity = 1.3; if (!tL.parent) scene.add(tL, tR); }
-        else if (spotL.intensity) { spotL.intensity = spotR.intensity = 0; spotL.angle = 0.42; }
+        if (title) {
+          spotL.position.set(cam.position.x + 1.4, 3.6, cam.position.z - 0.8);
+          tL.position.set(c.x - 0.6, 0.85, c.z + 1.0);
+          spotL.angle = 0.56; spotL.distance = 16; spotL.intensity = 1.45;
+          spotR.position.set(c.x + 4.8, 2.8, c.z + 4.2);
+          tR.position.set(c.x + 0.6, 0.9, c.z + 0.8);
+          spotR.angle = 0.52; spotR.distance = 14; spotR.intensity = 1.05;
+          if (!tL.parent) scene.add(tL, tR);
+        } else if (spotL.intensity) { spotL.intensity = spotR.intensity = 0; spotL.angle = 0.46; spotL.distance = spotR.distance = 68; }
       }
       const st = updateSignals(t);
       // traffic stops at red / amber
