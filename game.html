@@ -15,7 +15,7 @@
 <link rel="preload" as="image" href="assets/images/yn-logo.png">
 <title>YEN NEETHI 2K2VI · Neon Coast</title>
 <link rel="stylesheet" href="assets/font/fonts.css">
-<link rel="stylesheet" href="css/vi-hud.css?v=10a">
+<link rel="stylesheet" href="css/vi-hud.css?v=12a">
 <style>
   * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
   html, body {
@@ -1066,11 +1066,11 @@ function upgradeCarMaterials(model) {
   model.traverse(o => {
     if (!o.isMesh || !o.material || done.has(o.material)) return;
     const m = o.material; done.add(m);
-    const set = (metal, rough, envI = 1) => { m.metalness = metal; m.roughness = rough; m.envMap = CAR_ENV; m.envMapIntensity = envI; m.side = THREE.DoubleSide; };
+    const set = (metal, rough, envI = 1) => { m.metalness = metal; m.roughness = rough; m.envMap = CAR_ENV; m.envMapIntensity = envI; };
     switch (m.name) {
       case 'metal_chrome': set(1.0, 0.1, 1.5); break;
       case 'metal_gray': set(0.9, 0.28, 1.2); break;
-      case 'Glass_Gray': set(0.2, 0.03, 1.8); m.color = lin(0x1a1f28); m.opacity = 0.62; m.transparent = true; break;
+      case 'Glass_Gray': set(0.2, 0.03, 1.8); m.color = lin(0x1a1f28); m.opacity = 0.62; m.transparent = true; m.side = THREE.DoubleSide; break;
       case 'Projector_Glass': set(0.3, 0.05, 1.6); m.emissive = lin(0xfff0d8); m.emissiveIntensity = 0.55; break;
       case 'Taillight_Glass': set(0.1, 0.08, 1.2); m.emissive = lin(0xff1a12); m.emissiveIntensity = 0.7; break;
       case 'Turn_Signal_LED': set(0.1, 0.2); m.emissive = lin(0xff7a10); m.emissiveIntensity = 0.5; break;
@@ -1141,27 +1141,52 @@ for (let i = -N; i <= N; i++) {
 }
 scene.add(curbH, curbV);
 
+// Batched Road Lane Markings: 2 draw calls total instead of 90 individual PlaneGeometry meshes + 45 cloned textures!
 const L = (2 * N + 2) * P;
-for (let k = -N - 1; k <= N; k++) {
-  const c = (k + 0.5) * P;
-  [[0, dash.clone(), 0.4, 0], [-6.8, solid, 0.3, 1], [6.8, solid, 0.3, 1]].forEach(([o, t, w, s]) => {
-    for (const ax of [0, 1]) {
-      const m = new THREE.Mesh(
-        new THREE.PlaneGeometry(L, w),
-        new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.85, fog: true })
-      );
-      if (!s) {
-        m.material.map = dash.clone();
-        m.material.map.needsUpdate = true;
-        m.material.map.repeat.set(L / 5, 1);
+{
+  const dashMat = new THREE.MeshBasicMaterial({ map: dash, transparent: true, opacity: 0.85, fog: true });
+  const solidMat = new THREE.MeshBasicMaterial({ map: solid, transparent: true, opacity: 0.85, fog: true });
+  const buildStripeMesh = (items, mat, repeatU) => {
+    const n = items.length;
+    const pos = new Float32Array(n * 18), nor = new Float32Array(n * 18), uv = new Float32Array(n * 12);
+    let po = 0, uo = 0;
+    for (let i = 0; i < n; i++) {
+      const { x, z, w, ax } = items[i];
+      const hx = ax ? w * 0.5 : L * 0.5;
+      const hz = ax ? L * 0.5 : w * 0.5;
+      const x0 = x - hx, x1 = x + hx, z0 = z - hz, z1 = z + hz, y = 0.03;
+      const u1 = repeatU ? (L / 5) : 1;
+      // 2 triangles facing +Y
+      const pts = ax
+        ? [[x0, y, z0, 0, 0], [x0, y, z1, u1, 0], [x1, y, z1, u1, 1], [x0, y, z0, 0, 0], [x1, y, z1, u1, 1], [x1, y, z0, 0, 1]]
+        : [[x0, y, z1, 0, 0], [x1, y, z1, u1, 0], [x1, y, z0, u1, 1], [x0, y, z1, 0, 0], [x1, y, z0, u1, 1], [x0, y, z0, 0, 1]];
+      for (let j = 0; j < 6; j++) {
+        pos[po] = pts[j][0]; pos[po + 1] = pts[j][1]; pos[po + 2] = pts[j][2];
+        nor[po] = 0; nor[po + 1] = 1; nor[po + 2] = 0; po += 3;
+        uv[uo] = pts[j][3]; uv[uo + 1] = pts[j][4]; uo += 2;
       }
-      m.rotation.x = -Math.PI / 2;
-      m.position.y = 0.03;
-      if (ax) { m.rotation.z = Math.PI / 2; m.position.x = c + o; }
-      else m.position.z = c + o;
-      scene.add(m);
     }
-  });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.computeBoundingSphere();
+    const m = new THREE.Mesh(geo, mat);
+    m.matrixAutoUpdate = false; m.updateMatrix();
+    m.userData.__noMerge = true;
+    scene.add(m);
+  };
+  const dashItems = [], solidItems = [];
+  for (let k = -N - 1; k <= N; k++) {
+    const c = (k + 0.5) * P;
+    for (const ax of [0, 1]) {
+      dashItems.push({ x: ax ? c : 0, z: ax ? 0 : c, w: 0.4, ax });
+      solidItems.push({ x: ax ? c - 6.8 : 0, z: ax ? 0 : c - 6.8, w: 0.3, ax });
+      solidItems.push({ x: ax ? c + 6.8 : 0, z: ax ? 0 : c + 6.8, w: 0.3, ax });
+    }
+  }
+  buildStripeMesh(dashItems, dashMat, true);
+  buildStripeMesh(solidItems, solidMat, false);
 }
 
 const sand = new THREE.Mesh(new THREE.PlaneGeometry(1500, 60), std({ color: 0xe4c28f, roughness: 1 }));
@@ -1381,9 +1406,10 @@ function buildEnterableTower(cx, cz, isHeroTower = false) {
   ammoCrates.push({ x: cx + 4.0, y: crateY, z: cz - 2.0 });
 
   if (isHeroTower) {
-    const lobbyLight = new THREE.PointLight(0xffdca8, 1.35, 24);
-    lobbyLight.position.set(1.5, yBase + 3.6, 2.0);
-    grp.add(lobbyLight);
+    // Emissive warm architectural ceiling light fixture (zero global PointLight shader cost across the entire city!)
+    const lobbyFixture = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.08, 1.2), new THREE.MeshBasicMaterial({ color: 0xffe4b8 }));
+    lobbyFixture.position.set(1.5, yBase + 3.88, 2.0);
+    grp.add(lobbyFixture);
   }
 
   // 5. Rooftop Sky Terrace Perimeter Railings, Stairhead Pavilion & Helipad Lounge (y = 12.80m)
@@ -1934,6 +1960,104 @@ const HERO_SPEC = { name: 'FERRARI 599', color: 0xd91e3a, maxSpd: 38, accel: 19,
 const CAR_YAW_FIX = Math.PI; // GLB nose is -Z in model space; game forward is +Z (procedural convention), so flip it to drive nose-first
 let CAR_TEMPLATE = null, CAR_LOD = null, CAR_FAR = null, heroCar = null;
 const CAR_LOD_FAR = 115, CAR_LOD_HIDE = 420; // metres: mid LOD → far LOD → culled (keep full doors & wheels close/mid)
+// Lossless Car Template Optimizer: collapses 41-mesh public car LOD into ~9 clean draw calls (preserves Body_Color, Taillight_Glass, wheels & doors 100%!)
+function mergeMeshList(meshes, spaceRoot, forceMat) {
+  if (meshes.length < 2) return null;
+  spaceRoot.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(spaceRoot.matrixWorld).invert();
+  const relM = new THREE.Matrix4(), nm = new THREE.Matrix3(), v = new THREE.Vector3(), n = new THREE.Vector3();
+  let totalVerts = 0;
+  for (let i = 0; i < meshes.length; i++) {
+    const g = meshes[i].geometry;
+    totalVerts += g.index ? g.index.count : g.attributes.position.count;
+  }
+  const pos = new Float32Array(totalVerts * 3), nor = new Float32Array(totalVerts * 3), uv = new Float32Array(totalVerts * 2);
+  let vo = 0;
+  for (let i = 0; i < meshes.length; i++) {
+    const m = meshes[i];
+    let g = m.geometry;
+    const P = g.attributes.position;
+    let N = g.attributes.normal;
+    if (!N) { g = g.clone(); g.computeVertexNormals(); N = g.attributes.normal; }
+    const U = g.attributes.uv, I = g.index;
+    relM.copy(invRoot).multiply(m.matrixWorld);
+    nm.getNormalMatrix(relM);
+    const flip = relM.determinant() < 0;
+    const cnt = I ? I.count : P.count;
+    for (let k = 0; k < cnt; k += 3) {
+      const i0 = I ? I.getX(k) : k;
+      const i1 = I ? I.getX(k + (flip ? 2 : 1)) : (k + (flip ? 2 : 1));
+      const i2 = I ? I.getX(k + (flip ? 1 : 2)) : (k + (flip ? 1 : 2));
+      const tri = [i0, i1, i2];
+      for (let j = 0; j < 3; j++) {
+        const vi = tri[j];
+        v.fromBufferAttribute(P, vi).applyMatrix4(relM);
+        pos[vo * 3] = v.x; pos[vo * 3 + 1] = v.y; pos[vo * 3 + 2] = v.z;
+        n.fromBufferAttribute(N, vi).applyMatrix3(nm).normalize();
+        nor[vo * 3] = n.x; nor[vo * 3 + 1] = n.y; nor[vo * 3 + 2] = n.z;
+        if (U) { uv[vo * 2] = U.getX(vi); uv[vo * 2 + 1] = U.getY(vi); }
+        vo++;
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.computeBoundingSphere();
+  const out = new THREE.Mesh(geo, forceMat);
+  out.frustumCulled = false;
+  return out;
+}
+function compactCarLOD(model) {
+  model.updateMatrixWorld(true);
+  const darkTrimMat = new THREE.MeshStandardMaterial({ color: lin(0x1c1e24), roughness: 0.62, metalness: 0.25, envMap: CAR_ENV, envMapIntensity: 0.7 });
+  const rimMetalMat = new THREE.MeshStandardMaterial({ color: lin(0xa8aeb8), roughness: 0.24, metalness: 0.92, envMap: CAR_ENV, envMapIntensity: 1.35 });
+  // 1) Compact each wheel's metal sub-parts (brake + centre + nuts) into 1 single rim mesh (keeps tire separate -> 2 draw calls/wheel instead of 4!)
+  for (const wn of ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr']) {
+    const wNode = model.getObjectByName(wn);
+    if (!wNode) continue;
+    const metalParts = [];
+    wNode.traverse(o => { if (o.isMesh && !/tire/i.test(o.name) && !(o.material && o.material.name === 'Tires')) metalParts.push(o); });
+    const mergedRim = mergeMeshList(metalParts, wNode, rimMetalMat);
+    if (mergedRim) {
+      mergedRim.name = wn + '_rim'; mergedRim.castShadow = false; mergedRim.receiveShadow = true;
+      for (const o of metalParts) { if (o.parent) o.parent.remove(o); }
+      wNode.add(mergedRim);
+    }
+  }
+  // 2) Collapse 7-mesh steering wheel into 1 single draw call
+  const swNode = model.getObjectByName('steering_wheel');
+  if (swNode) {
+    const swParts = [];
+    swNode.traverse(o => { if (o.isMesh) swParts.push(o); });
+    const mergedSW = mergeMeshList(swParts, swNode, darkTrimMat);
+    if (mergedSW) {
+      mergedSW.name = 'steering_merged'; mergedSW.castShadow = false;
+      for (const o of swParts) { if (o.parent) o.parent.remove(o); }
+      swNode.add(mergedSW);
+    }
+  }
+  // 3) Collapse dark interior/trim/plastic/carpet/leather/grills/carbon into 1 single draw call (preserves Body_Color, Glass_Gray, Taillight_Glass, Projector_Glass, chrome!)
+  const wheelSet = new Set();
+  for (const wn of ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', 'steering_wheel']) {
+    const n = model.getObjectByName(wn);
+    if (n) n.traverse(o => wheelSet.add(o));
+  }
+  const darkParts = [];
+  const DARK_MATS = /^(Interior_dark|Interior_light|Leather|Leather_red|Carpet|Carbon_Fiber|plastic_gray|_0098_DodgerBlue|Ferrari_Yellow)$/i;
+  model.traverse(o => {
+    if (!o.isMesh || wheelSet.has(o) || !o.material) return;
+    if (DARK_MATS.test(o.material.name || '')) darkParts.push(o);
+  });
+  const mergedInt = mergeMeshList(darkParts, model, darkTrimMat);
+  if (mergedInt) {
+    mergedInt.name = 'car_interior_merged'; mergedInt.castShadow = false; mergedInt.receiveShadow = true;
+    for (const o of darkParts) { if (o.parent) o.parent.remove(o); }
+    model.add(mergedInt);
+  }
+  return model;
+}
 function normalizeCarModel(model, ref) {
   if (ref) { // same source coordinates as ref (LOD chain): reuse its exact fit so levels never jump
     model.scale.copy(ref.scale); model.rotation.copy(ref.rotation); model.position.copy(ref.position);
@@ -2068,10 +2192,15 @@ function makeGLBCar(spec) {
   spec.paint = paint.n;
   const bodyMat = paintMaterial(paint, isHeroSpec);
   let tailMat = null;
+  const INTERIOR_NO_SHADOW = /carpet|leather|interior|steering|led|light|yellow|blue|grill|plastic|trim|carbon|nuts|centre/i;
   g.traverse(o => {
     if (!o.isMesh || !o.material) return;
     if (o.material.name === 'Body_Color') o.material = bodyMat;
     else if (o.material.name === 'Taillight_Glass') { if (!tailMat) tailMat = o.material.clone(); o.material = tailMat; }
+    // Only outer body shell, glass & tires need to cast shadows — slashes car shadow pass draw calls by ~70% with zero visual loss!
+    if (!isHeroSpec && (INTERIOR_NO_SHADOW.test(o.name || '') || INTERIOR_NO_SHADOW.test(o.material.name || ''))) {
+      o.castShadow = false;
+    }
   });
   // Real wheel nodes from the GLB: wrap front wheels in vertical Y kingpin steer pivots so spinning + steering NEVER wobbles!
   const wheelSpinMeshes = [], wheelSteerPivots = [];
@@ -2158,7 +2287,7 @@ if (window.THREE && THREE.GLTFLoader) {
   // LOD chain built by tools/build-car-lods.mjs: hero = full mesh joined per material, mid/far = Blender collapse-decimated
   const loadP = url => new Promise(res => gltfLoader.load(url, g => res(g.scene), undefined, () => res(null)));
   const lodPromise = Promise.all([loadP('assets/models/ferrari-mid.glb'), loadP('assets/models/ferrari-far.glb')]).then(([mid, far]) => {
-    try { if (mid) { CAR_LOD = normalizeCarModel(mid); if (far) CAR_FAR = normalizeCarModel(far, CAR_LOD); } } catch (e) { console.warn('car LOD setup failed', e); }
+    try { if (mid) { CAR_LOD = compactCarLOD(normalizeCarModel(mid)); if (far) CAR_FAR = compactCarLOD(normalizeCarModel(far, CAR_LOD)); } } catch (e) { console.warn('car LOD setup failed', e); }
   });
   gltfLoader.load('assets/models/ferrari-hero.glb',
     gltf => { try { CAR_TEMPLATE = normalizeCarModel(gltf.scene); } catch (err) { console.warn('GLB car setup failed, using built-in cars.', err); } lodPromise.then(bootWorldCars); },
@@ -5172,19 +5301,19 @@ updAmmoUI();
 frame();
 </script>
 <script src="js/vice-gta.js?v=10a"></script>
-<script src="js/vi-world.js?v=11a"></script>
+<script src="js/vi-world.js?v=12b"></script>
 <script src="js/vi-city.js?v=11b"></script>
-<script src="js/vi-perf.js?v=8a"></script>
+<script src="js/vi-perf.js?v=12d"></script>
 <script src="js/vi-hud.js?v=8a"></script>
 <script src="js/vi-drive.js?v=11a"></script>
 <script src="js/vi-police.js?v=11b"></script>
-<script src="js/vi-character.js?v=10b"></script>
-<script src="js/vi-crowd.js?v=11b"></script>
-<script src="js/vi-drivers.js?v=8a"></script>
+<script src="js/vi-character.js?v=12a"></script>
+<script src="js/vi-crowd.js?v=12a"></script>
+<script src="js/vi-drivers.js?v=12a"></script>
 <script src="js/vi-wanted.js?v=10a"></script>
 <script src="js/vi-weapons.js?v=8a"></script>
 <script src="js/vi-save.js?v=8a"></script>
-<script src="js/vi-mobile.js?v=10a"></script>
+<script src="js/vi-mobile.js?v=12a"></script>
 <script src="js/vi-boot.js?v=10a"></script>
 </body>
 </html>

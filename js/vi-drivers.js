@@ -112,6 +112,9 @@
       const glance = Math.sin((t || 0) * 0.65 + d.headPhase) * 0.14;
       ch.rotW(B.head, up, glance);
     }
+    // Freeze local bone matrices after posing so visible traffic cars do ZERO per-frame bone matrix math!
+    d.root.updateMatrixWorld(true);
+    P.inner.traverse(o => { if (o.isBone) { o.updateMatrix(); o.matrixAutoUpdate = false; } });
     d.posedOnce = true;
   }
 
@@ -132,6 +135,7 @@
       const root = new THREE.Group();
       root.name = 'viTrafficDriver';
       root.add(P.holder);
+      if (window.__viPerf && __viPerf.pruneMatrixTree) __viPerf.pruneMatrixTree(root);
       car.seatSocket.add(root);
 
       const B = getDriverBones(P.inner);
@@ -312,8 +316,9 @@
         const vis = dist < maxD;
         drv.root.visible = vis;
         if (!vis) continue;
-        // Once seated in seatSocket, the driver stays glued to the steering wheel for free; only animate subtle head-glance when close!
-        if (!drv.posedOnce || (dist < 28 && ((frameNo + i) & 3) === 0)) {
+        // Once seated in seatSocket, the driver stays glued to the steering wheel for ZERO CPU cost; only animate subtle head-glance when very close!
+        if (!drv.posedOnce || (dist < 22 && ((frameNo + i) & 7) === 0)) {
+          drv.P.inner.traverse(o => { if (o.isBone) o.matrixAutoUpdate = true; });
           poseSeatedDriver(drv, tt || 0);
         }
       }

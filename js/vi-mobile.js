@@ -196,9 +196,9 @@
   }
   .vt-pill {
     height: 27px; padding: 0 9px; border-radius: 999px;
-    background: rgba(14,16,28,.68); border: 1px solid rgba(255,255,255,.24);
+    background: rgba(12,14,24,.78); border: 1px solid rgba(255,255,255,.24);
     color: rgba(255,255,255,.94); font: 800 10px/1 "Barlow Condensed",Oswald,sans-serif;
-    letter-spacing: 1.2px; text-transform: uppercase; backdrop-filter: blur(8px);
+    letter-spacing: 1.2px; text-transform: uppercase;
     display: inline-flex; align-items: center; justify-content: center; gap: 4px;
     touch-action: none; -webkit-tap-highlight-color: transparent;
     transition: transform .1s, background .12s, border-color .12s;
@@ -214,8 +214,8 @@
   }
   #vt-joy {
     width: 104px; height: 104px; border-radius: 50%; position: relative;
-    background: radial-gradient(circle, rgba(255,255,255,.06) 0%, rgba(12,14,26,.48) 100%);
-    border: 2px solid rgba(255,255,255,.26); backdrop-filter: blur(6px);
+    background: radial-gradient(circle, rgba(255,255,255,.07) 0%, rgba(12,14,26,.64) 100%);
+    border: 2px solid rgba(255,255,255,.28);
     pointer-events: auto; touch-action: none; transition: border-color .15s, box-shadow .15s;
   }
   #vt-joy.sprint { border-color: #ff62a5; box-shadow: 0 0 20px rgba(255,79,163,.55); }
@@ -237,8 +237,8 @@
 
   .vt-pad {
     width: 62px; height: 52px; border-radius: 14px;
-    background: rgba(14,16,28,.64); border: 1.5px solid rgba(255,255,255,.28);
-    color: #fff; font: 800 18px/1 Inter,sans-serif; backdrop-filter: blur(8px);
+    background: rgba(12,14,24,.76); border: 1.5px solid rgba(255,255,255,.28);
+    color: #fff; font: 800 18px/1 Inter,sans-serif;
     display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 2px;
     touch-action: none; transition: transform .08s, background .1s, border-color .1s;
   }
@@ -256,10 +256,10 @@
 
   .vt-btn {
     position: absolute; border-radius: 50%; pointer-events: auto; touch-action: none;
-    background: rgba(14,16,28,.66); border: 1.5px solid rgba(255,255,255,.28);
+    background: rgba(12,14,24,.76); border: 1.5px solid rgba(255,255,255,.28);
     color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
     font: 800 9.5px/1 "Barlow Condensed",Oswald,sans-serif; letter-spacing: 1.1px; text-transform: uppercase;
-    backdrop-filter: blur(8px); box-shadow: 0 5px 16px rgba(0,0,0,.38);
+    box-shadow: 0 4px 12px rgba(0,0,0,.35);
     transition: transform .08s, background .12s, border-color .12s, opacity .18s;
     -webkit-tap-highlight-color: transparent;
   }

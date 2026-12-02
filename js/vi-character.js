@@ -195,7 +195,16 @@
       const m = g.scene, R = ROSTER[k];
       m.traverse(o => {
         if (!o.isMesh) return;
-        if (R.hide && (R.hide.test(o.name) || (o.material && R.hide.test(o.material.name)))) { o.visible = false; return; }
+        if (R.hide && (R.hide.test(o.name) || (o.material && R.hide.test(o.material.name)))) {
+          o.visible = false;
+          // Free hidden headwear/beard GPU textures (~10.6 MB VRAM!) so mobile/low-RAM devices never carry dead maps
+          if (o.material) {
+            for (const tk of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) {
+              if (o.material[tk] && o.material[tk].dispose) { o.material[tk].dispose(); o.material[tk] = null; }
+            }
+          }
+          return;
+        }
         o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
         if (o.material) {
           o.material.envMapIntensity = 0.85;

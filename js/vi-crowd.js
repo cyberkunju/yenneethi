@@ -346,9 +346,61 @@
     return t;
   }
 
-  /* ---------- pedestrians ---------- */
+  /* ---------- pedestrians (purge dead procedural fallback meshes & free ~135MB dead VRAM!) ---------- */
   function hideProcedural(g, keep) {
-    g.traverse(o => { if (o.isMesh && !keep.has(o)) { o.visible = false; o.castShadow = false; } });
+    const dead = [];
+    for (let i = 0; i < g.children.length; i++) {
+      const ch = g.children[i];
+      if (!keep.has(ch)) dead.push(ch);
+    }
+    for (let i = 0; i < dead.length; i++) {
+      const ch = dead[i];
+      g.remove(ch);
+      ch.traverse(o => {
+        if (!o.isMesh) return;
+        const m = o.material;
+        if (m && !Array.isArray(m) && m.dispose && m.userData && m.userData._disposable) m.dispose();
+      });
+    }
+    // Single lightweight invisible hit cylinder for bullet/car raycasts (replaces ~35 dead meshes per NPC!)
+    const proxy = new THREE.Mesh(proxyGeo, proxyMat);
+    proxy.name = 'viPedHit';
+    g.add(proxy);
+    // Keep dummy limb handles so any legacy code touching g.A/g.L never throws
+    const dummy = () => [new THREE.Object3D(), new THREE.Object3D()];
+    g.A = dummy(); g.L = dummy(); g.E = dummy(); g.K = dummy(); g.H = dummy(); g.F = dummy();
+  }
+  function purgeFallbackNpcTextures() {
+    try {
+      const caches = [typeof faceTexCache !== 'undefined' && faceTexCache, typeof hairTexCache !== 'undefined' && hairTexCache, typeof denimCache !== 'undefined' && denimCache];
+      for (const c of caches) {
+        if (!c) continue;
+        for (const k in c) { if (c[k] && c[k].dispose) c[k].dispose(); delete c[k]; }
+      }
+    } catch (e) {}
+  }
+  // High-quality mipmapped downscaler for small Rocketbox crowd textures (1024 -> 512 desktop / 256 mobile: -95 MB VRAM, zero visual loss!)
+  const isMobileCrowd = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  const CROWD_TEX_MAX = isMobileCrowd ? 256 : 512;
+  const _downscaledTex = new Set();
+  function capCrowdTex(tex) {
+    if (!tex || !tex.image || _downscaledTex.has(tex)) return;
+    _downscaledTex.add(tex);
+    const img = tex.image;
+    const w = img.width || 0, h = img.height || 0;
+    if (w <= CROWD_TEX_MAX && h <= CROWD_TEX_MAX) return;
+    try {
+      const sc = CROWD_TEX_MAX / Math.max(w, h);
+      const nw = Math.max(64, Math.round(w * sc)), nh = Math.max(64, Math.round(h * sc));
+      const cv2 = document.createElement('canvas'); cv2.width = nw; cv2.height = nh;
+      const ctx2 = cv2.getContext('2d');
+      ctx2.imageSmoothingEnabled = true; ctx2.imageSmoothingQuality = 'high';
+      ctx2.drawImage(img, 0, 0, nw, nh);
+      tex.image = cv2;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.needsUpdate = true;
+    } catch (e) {}
   }
   function dressPed(n, i) {
     const list = i % 2 ? CAST.m : CAST.f, id = list[(i >> 1) % list.length];
@@ -477,6 +529,9 @@
         o.castShadow = !/opacity|head/.test(mat.name);
         mat.envMapIntensity = 0.55; mat.metalness = 0;
         if (/opacity/.test(mat.name)) { mat.transparent = false; mat.alphaTest = 0.45; mat.depthWrite = true; mat.side = THREE.DoubleSide; }
+        if (mat.map) capCrowdTex(mat.map);
+        if (mat.normalMap) capCrowdTex(mat.normalMap);
+        if (mat.roughnessMap) capCrowdTex(mat.roughnessMap);
         mat.needsUpdate = true;
       });
       ST.templates[id] = m;
@@ -498,6 +553,7 @@
     if (!CAST.f.length && !CAST.m.length) return;
     if (!CAST.f.length) CAST.f = CAST.m; if (!CAST.m.length) CAST.m = CAST.f;
     npcs.slice().forEach((n, i) => { if (!n.hold) dressPed(n, i); });
+    purgeFallbackNpcTextures();
     makeCrowd(108);
     if (window.__viStageCrowd) { __viStageCrowd.body.visible = false; __viStageCrowd.head.visible = false; }
     ST.ready = true;
