@@ -58,8 +58,9 @@
     background: linear-gradient(90deg, #ff3a88, #ff8a4c); color: #12081c;
     font: 800 9.5px/1.2 "Barlow Condensed",Oswald,sans-serif; letter-spacing: 1.2px; text-transform: uppercase;
   }
-  #vi-ios-fs .ios-box b { display: block; font-size: 12.5px; margin-bottom: 3px; color: #fff; }
-  #vi-ios-fs .ios-box p { margin: 0; font-size: 11.5px; line-height: 1.38; color: rgba(236,240,250,.78); }
+  #vi-ios-fs .ios-box > b { display: block; font-size: 12.5px; margin-bottom: 4px; color: #fff; }
+  #vi-ios-fs .ios-box p { margin: 0; font-size: 11.5px; line-height: 1.42; color: rgba(236,240,250,.8); }
+  #vi-ios-fs .ios-box p b { color: #fff; font-weight: 700; }
 
   /* ===== GTA VI PINK PORTRAIT-TO-LANDSCAPE ROTATION GATE ===== */
   #vi-orient-gate {
