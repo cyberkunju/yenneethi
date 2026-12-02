@@ -1,0 +1,20 @@
+{
+  "name": "YEN NEETHI 2K2VI — Neon Coast",
+  "short_name": "YEN NEETHI VI",
+  "description": "Open-world Neon Coast 3D experience",
+  "start_url": "/game.html",
+  "scope": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#0d0e22",
+  "theme_color": "#0d0e22",
+  "icons": [
+    {
+      "src": "/assets/images/yn-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

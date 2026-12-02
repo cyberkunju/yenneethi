@@ -23,8 +23,43 @@
   css.textContent = `
   /* Hide ALL legacy cramped touch HUD elements whenever vi-mobile is active */
   #touch-ui, #touch-hud, #touch-joy, #joy-zone, #joy-knob, #touch-btns, #look-zone, .tbtn, #vi-pausebtn { display: none !important; }
-  html, body { width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; }
-  canvas#gl { position: fixed !important; inset: 0 !important; width: 100% !important; height: 100% !important; z-index: 0 !important; }
+  html, body { width: 100%; height: 100%; height: 100dvh; overflow: hidden; overscroll-behavior: none; }
+  canvas#gl { position: fixed !important; inset: 0 !important; width: 100% !important; height: 100% !important; height: 100dvh !important; z-index: 0 !important; }
+
+  /* ===== iOS SAFARI FULLSCREEN GUIDE MODAL (when WebKit blocks requestFullscreen on iPhone) ===== */
+  #vi-ios-fs {
+    position: fixed; inset: 0; z-index: 10080; display: none; align-items: center; justify-content: center;
+    padding: 16px; background: rgba(10,8,20,.78); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    font-family: Inter,system-ui,sans-serif; color: #fff;
+  }
+  #vi-ios-fs.show { display: flex; }
+  #vi-ios-fs .ios-card {
+    position: relative; width: min(460px, 92vw); max-height: 88dvh; overflow-y: auto;
+    background: linear-gradient(155deg, rgba(32,18,46,.97), rgba(18,16,32,.98));
+    border: 1.5px solid rgba(255,92,168,.55); border-radius: 16px; padding: 16px 18px 14px;
+    box-shadow: 0 18px 50px rgba(0,0,0,.65), 0 0 30px rgba(255,60,140,.22);
+  }
+  #vi-ios-fs .ios-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  #vi-ios-fs h3 { margin: 0; font: 800 18px/1 "Barlow Condensed",Oswald,sans-serif; letter-spacing: 1.6px; text-transform: uppercase; color: #ff7eb6; }
+  #vi-ios-fs .ios-x {
+    padding: 5px 11px; border-radius: 999px; border: 1px solid rgba(255,255,255,.28);
+    background: rgba(255,255,255,.12); color: #fff; font: 700 11px/1 "Barlow Condensed",Oswald,sans-serif;
+    letter-spacing: 1.2px; text-transform: uppercase; cursor: pointer;
+  }
+  #vi-ios-fs .ios-note { margin: 0 0 10px; font-size: 12px; line-height: 1.4; color: rgba(240,242,250,.82); }
+  #vi-ios-fs .ios-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 520px) { #vi-ios-fs .ios-steps { grid-template-columns: 1fr; } }
+  #vi-ios-fs .ios-box {
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12);
+    border-radius: 10px; padding: 10px 12px;
+  }
+  #vi-ios-fs .ios-badge {
+    display: inline-block; margin-bottom: 5px; padding: 2px 7px; border-radius: 999px;
+    background: linear-gradient(90deg, #ff3a88, #ff8a4c); color: #12081c;
+    font: 800 9.5px/1.2 "Barlow Condensed",Oswald,sans-serif; letter-spacing: 1.2px; text-transform: uppercase;
+  }
+  #vi-ios-fs .ios-box b { display: block; font-size: 12.5px; margin-bottom: 3px; color: #fff; }
+  #vi-ios-fs .ios-box p { margin: 0; font-size: 11.5px; line-height: 1.38; color: rgba(236,240,250,.78); }
 
   /* ===== GTA VI PINK PORTRAIT-TO-LANDSCAPE ROTATION GATE ===== */
   #vi-orient-gate {
@@ -288,30 +323,77 @@
     <div class="og-foot">YEN NEETHI 2K2VI · LANDSCAPE WIDESCREEN</div>`;
   document.body.appendChild(gate);
 
-  /* ---------- 2b. Floating Browser Fullscreen Toggle (Title Screen & Pause Menu) ---------- */
+  /* ---------- 2b. Floating Browser Fullscreen Toggle + iOS Safari Fullscreen Support ---------- */
   const fsFloat = document.createElement('button');
   fsFloat.id = 'vi-fs-float';
   fsFloat.type = 'button';
   fsFloat.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg><span>Fullscreen</span>`;
   document.body.appendChild(fsFloat);
 
+  const isIOSChrome = () => /CriOS/i.test(navigator.userAgent);
+  const iosFsModal = document.createElement('div');
+  iosFsModal.id = 'vi-ios-fs';
+  iosFsModal.innerHTML = `
+    <div class="ios-card">
+      <div class="ios-top">
+        <h3>iPhone Fullscreen Mode</h3>
+        <button class="ios-x" id="vi-ios-fs-x" type="button">✕ Got It</button>
+      </div>
+      <p class="ios-note">Apple iOS disables browser fullscreen APIs in <b>all iPhone browsers</b> (Safari, Chrome, Edge, Firefox). For 100% true fullscreen with zero address bars:</p>
+      <div class="ios-steps">
+        <div class="ios-box">
+          <span class="ios-badge">Best · True 100% Fullscreen</span>
+          <b>Add to Home Screen</b>
+          <p>${isIOSChrome()
+            ? 'Tap the <b>Share (↑)</b> icon in Chrome’s top-right bar → <b>Add to Home Screen</b>, then launch <b>YEN NEETHI VI</b> from your Home Screen.'
+            : 'Tap Safari’s <b>Share (↑)</b> button → <b>Add to Home Screen</b>, then launch <b>YEN NEETHI VI</b> from your Home Screen.'}</p>
+        </div>
+        <div class="ios-box">
+          <span class="ios-badge">Quick · In Browser Now</span>
+          <b>${isIOSChrome() ? 'Collapse Address Bar' : 'Hide Safari Toolbar'}</b>
+          <p>${isIOSChrome()
+            ? 'Open in <b>Safari</b> → tap <b>aA / ⋯</b> in the address bar → <b>Hide Toolbar</b> for instant widescreen without installing.'
+            : 'Tap <b>aA</b> (or the page icon) in Safari’s address bar, then tap <b>Hide Toolbar</b> for instant widescreen.'}</p>
+        </div>
+      </div>
+    </div>`;
+  document.body.appendChild(iosFsModal);
+  const closeIosFs = () => iosFsModal.classList.remove('show');
+  iosFsModal.addEventListener('click', e => { if (e.target === iosFsModal || e.target.closest('#vi-ios-fs-x')) closeIosFs(); });
+
+  const isIOS = () => /iPhone|iPod|CriOS|FxiOS|EdgiOS/i.test(navigator.userAgent) || (/iPad|Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1 && !document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen);
+  const isStandalonePWA = () => !!(window.navigator.standalone === true || (window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches)));
+  const canNativeFullscreen = () => {
+    const el = document.documentElement;
+    return !!(document.fullscreenEnabled || document.webkitFullscreenEnabled) && !!(el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen);
+  };
+
   function isFullscreenNow() {
-    return !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+    return isStandalonePWA() || !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
   }
   async function toggleFullscreen(forceEnter) {
+    if (isStandalonePWA()) return; // already running edge-to-edge native fullscreen!
     const el = document.documentElement;
+    const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+    if (!canNativeFullscreen() || !req) {
+      // iPhone Safari: WebKit blocks requestFullscreen on non-video elements -> nudge toolbar & show 2-option iOS guide!
+      window.scrollTo(0, 1);
+      iosFsModal.classList.add('show');
+      return;
+    }
     try {
-      if (!forceEnter && isFullscreenNow()) {
+      if (!forceEnter && (document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement)) {
         if (document.exitFullscreen) await document.exitFullscreen();
         else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
       } else {
-        const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
-        if (req) await req.call(el, { navigationUI: 'hide' }).catch(() => req.call(el));
+        await req.call(el, { navigationUI: 'hide' }).catch(() => req.call(el));
         if (screen.orientation && screen.orientation.lock) {
           await screen.orientation.lock('landscape').catch(() => {});
         }
       }
-    } catch (e) {}
+    } catch (e) {
+      if (isIOS()) iosFsModal.classList.add('show');
+    }
     setTimeout(() => {
       syncFullscreenUI();
       updateOrientation();
@@ -319,20 +401,37 @@
     }, 120);
   }
   function syncFullscreenUI() {
+    const standalone = isStandalonePWA();
     const onFs = isFullscreenNow();
     const sp = fsFloat.querySelector('span');
-    if (sp) sp.textContent = onFs ? 'Exit Full' : 'Fullscreen';
+    if (sp) sp.textContent = (!canNativeFullscreen() && isIOS()) ? 'iOS Fullscreen' : (onFs ? 'Exit Full' : 'Fullscreen');
     const vtFull = document.getElementById('vt-full');
     if (vtFull) {
+      vtFull.style.display = standalone ? 'none' : '';
       vtFull.classList.toggle('fs-on', onFs);
       vtFull.textContent = onFs ? 'EXIT FS' : 'FULL';
     }
   }
   fsFloat.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); toggleFullscreen(false); });
   const ogFsBtn = document.getElementById('vi-og-fs');
-  if (ogFsBtn) ogFsBtn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); toggleFullscreen(true); });
+  if (ogFsBtn) {
+    if (!canNativeFullscreen() && isIOS()) ogFsBtn.textContent = '⛶ How to Fullscreen on iPhone';
+    ogFsBtn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); toggleFullscreen(true); });
+  }
   document.addEventListener('fullscreenchange', syncFullscreenUI);
   document.addEventListener('webkitfullscreenchange', syncFullscreenUI);
+  syncFullscreenUI();
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => {
+      const vw = Math.round(window.visualViewport.width), vh = Math.round(window.visualViewport.height);
+      if (vw > 0 && vh > 0 && typeof ren !== 'undefined') {
+        if (typeof cam !== 'undefined' && cam) { cam.aspect = vw / vh; cam.updateProjectionMatrix(); }
+        ren.setSize(vw, vh);
+        if (window.__viWorld && __viWorld.sizeComposer) __viWorld.sizeComposer();
+      }
+      updateOrientation();
+    });
+  }
 
   /* ---------- 3. Contextual Mobile Touch HUD DOM ---------- */
   const touchRoot = document.createElement('div');
@@ -626,8 +725,8 @@
       const bootReady = !window.__viBoot || __viBoot.isReady();
       const menuEl = document.getElementById('vi-menu');
       const paneOpen = !!(menuEl && menuEl.querySelector('.pane.show'));
-      // Show floating Fullscreen pill on Title Screen (and Pause menu when no pane is covering top-right)
-      fsFloat.classList.toggle('show', bootReady && !gated && hs.menuOpen && !paneOpen && !hs.mapOpen);
+      // Show floating Fullscreen pill on Title Screen / Pause menu (hidden when already in iOS Home Screen standalone fullscreen!)
+      fsFloat.classList.toggle('show', !isStandalonePWA() && bootReady && !gated && hs.menuOpen && !paneOpen && !hs.mapOpen);
       const hideHud = gated || !hs.started || hs.menuOpen || hs.mapOpen || !!window.__viFateActive;
       touchRoot.classList.toggle('hidden-ui', hideHud);
       if (hideHud) return;
