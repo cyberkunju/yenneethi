@@ -352,14 +352,26 @@ a 5-minute soak.
 **Why:** all 91 cars are the same Ferrari model in different paints. No sedans, trucks,
 bikes, boats. No part damage.
 
-**What:**
-1. **Fleet** — 10+ fictional models (sedan, taxi, SUV, pickup, van, bus, sports, motorbike,
-   boat), each with LODs, interior, working lights, paint variants. No real marques.
-2. **Part damage** — bumpers, doors, hood detach on hinges; glass shatter; wheel/tyre damage.
-3. **Skid marks** — continuous ribbon decals with fade (current ones are short dark quads).
-4. **Traffic AI** — lane graph, intersections with signals, lane changes, honking, reaction
+**Done:**
+1. ✅ **Fleet (first three)** — `car-sedan.glb` (568 tris), `car-van.glb` (544 tris) and
+   `car-pickup.glb` (616 tris), built to the conventions the car system already expects:
+   `Body_Color` / `Taillight_Glass` / `Glass_Gray` / `Projector_Glass` / `metal_gray`
+   materials and `wheel_fl/fr/rl/rr` nodes, so per-car paint, brake lights, wheel spin and
+   front steering all work unchanged. `makeGLBCar` picks a fleet model 82% of the time and
+   the Ferrari LOD the rest; the hero car is always the Ferrari. Verified 66 fleet / 25
+   Ferrari, 12 distinct paint colours. Evidence: `reports/screenshots/fleet-closeup.png`.
+   Note: the fleet models have no LOD of their own, so each is wrapped in a `THREE.LOD`
+   with a hide level at 150 m — without it all 66 submitted 7 primitives every frame and
+   draw calls went 250 → 375.
+
+**Remaining:**
+2. **Fleet (rest)** — taxi, SUV, bus, sports, motorbike, boat, each with LODs, interior,
+   working lights, paint variants. No real marques.
+3. **Part damage** — bumpers, doors, hood detach on hinges; glass shatter; wheel/tyre damage.
+4. **Skid marks** — continuous ribbon decals with fade (current ones are short dark quads).
+5. **Traffic AI** — lane graph, intersections with signals, lane changes, honking, reaction
    to sirens (pull over), accidents.
-5. **Cockpit camera** with dashboard.
+6. **Cockpit camera** with dashboard.
 
 **Gate:** 10-minute traffic soak without deadlocks; each vehicle class has distinct handling
 telemetry; badges absent.
