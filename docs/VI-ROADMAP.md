@@ -484,7 +484,21 @@ CI running the phase suites on every change (fail on console errors, blank frame
 regressions); legal sweep signed off; asset licence file in the repo; build step (minify,
 hash, compress); CDN deployment; service worker.
 
+**Done:**
+1. ✅ **Production deployment** — the repo had drifted 54 commits ahead of `origin` while the
+   live server sat on `00940e9`, so none of Phases 40-50 were reachable. Pushed
+   `00940e9..30d4da3`, pulled on `backserv` into `/var/www/yen-neethi-26`, `nginx -t` passed,
+   reloaded. Verified over HTTPS that `/game.html`, the new JS modules and the new `.glb`
+   assets all return 200, then loaded the deployed build in a real browser and read its live
+   state: 10/10 landmarks, 466 street instances, master audio bus present, 244 draw calls,
+   0 console errors, 133 fps. Evidence: `reports/screenshots/live-production.png`.
+   Pipeline: push to `github.com/cyberkunju/yenneethi` → `ssh backserv` git pull → nginx.
+
+**Remaining:** CI, legal sweep sign-off, licence file, build step (minify/hash/compress),
+service worker.
+
 **Gate:** green CI run and a signed-off legal checklist.
+→ Deployment is live; CI and the build step are still open.
 
 ---
 
