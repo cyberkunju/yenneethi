@@ -1036,6 +1036,8 @@ const CAR_ENV = (() => {
 /* ---------- Ferrari Paint Library: hero is always Rosso Corsa, public traffic never red ---------- */
 const lin = hex => { const c = new THREE.Color(hex); if (c.convertSRGBToLinear) c.convertSRGBToLinear(); return c; };
 const HERO_PAINT = { n: 'ROSSO CORSA', c: 0xc8070d, m: 0.2, r: 0.3 };
+/* A taxi is only a taxi if it is yellow, so its template carries a fixed paint. */
+const TAXI_PAINT = { n: 'TAXI YELLOW', c: 0xf2b705, m: 0.25, r: 0.28 };
 const PUBLIC_PAINTS = [
   { n: 'BIANCO AVUS', c: 0xeeeeea, m: 0.05, r: 0.3 },
   { n: 'NERO DAYTONA', c: 0x0a0a0d, m: 0.55, r: 0.24 },
@@ -2396,6 +2398,7 @@ function makeGLBCar(spec) {
   if (!isHeroSpec && CAR_FLEET.length && Math.random() < 0.82) {
     const tpl = CAR_FLEET[(Math.random() * CAR_FLEET.length) | 0];
     carLen = tpl.userData.carLen || 4.45;
+    if (tpl.userData.fixedPaint) g.userData.__fixedPaint = tpl.userData.fixedPaint;
     /* Wrap the fleet car in a LOD with a single level plus a hide level. The models are
        only ~570 tris so this is not about triangles — it is about draw calls: each fleet
        car is 7 primitives and without a hide distance all 66 of them submit every frame,
@@ -2413,7 +2416,10 @@ function makeGLBCar(spec) {
     g.add(lod);
   } else g.add(CAR_TEMPLATE.clone(true));
   // per-car paint (hero = Rosso Corsa only; public cars draw from a shuffled non-red deck) + per-car brake-light material
-  const paint = isHeroSpec ? HERO_PAINT : nextPublicPaint();
+  /* A template may pin its own paint (the taxi is always yellow). Everything else
+     draws from the shuffled public deck. */
+  const fixedPaint = (!isHeroSpec && g.userData.__fixedPaint) || null;
+  const paint = isHeroSpec ? HERO_PAINT : (fixedPaint || nextPublicPaint());
   spec.paint = paint.n;
   const bodyMat = paintMaterial(paint, isHeroSpec);
   let tailMat = null;
@@ -2524,11 +2530,16 @@ if (window.THREE && THREE.GLTFLoader) {
     // background fleet: loaded before bootWorldCars so the first spawn already has variety
     return Promise.all([
       ['car-sedan', 4.4], ['car-van', 5.2], ['car-pickup', 5.0],
-      ['car-suv', 4.7], ['car-hatchback', 3.9], ['car-bus', 11.0]
-    ].map(([n, len]) =>
+      ['car-suv', 4.7], ['car-hatchback', 3.9], ['car-bus', 11.0],
+      ['car-taxi', 4.6, TAXI_PAINT]
+    ].map(([n, len, fixed]) =>
       loadP('assets/models/' + n + '.glb').then(scene => {
         if (!scene) return null;
-        try { CAR_FLEET.push(normalizeCarModel(scene, null, len)); } catch (e) { console.warn('fleet ' + n + ' failed', e); }
+        try {
+          const m = normalizeCarModel(scene, null, len);
+          if (fixed) m.userData.fixedPaint = fixed;
+          CAR_FLEET.push(m);
+        } catch (e) { console.warn('fleet ' + n + ' failed', e); }
         return null;
       })
     ));
