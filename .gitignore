@@ -6,3 +6,6 @@ backend/*.pyc
 backend/uploads/*
 !backend/uploads/.gitkeep
 
+
+# CI evidence (uploaded as a build artifact, not committed)
+reports/ci/

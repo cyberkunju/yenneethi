@@ -1,0 +1,45 @@
+name: CI
+
+# Release gate for YEN NEETHI 2K2VI. Runs tools/ci-verify.mjs, which starts its own
+# static server, boots the game in headless Chromium and fails on console errors, page
+# errors, failed requests, a blank/NaN frame, or draw-call / triangle budget overruns.
+#
+# The thresholds are deliberately loose (400 draw calls, 2M triangles) because this is a
+# regression gate, not a performance gate — it should catch "the scene stopped rendering"
+# and "someone added 50k meshes", not fail on a noisy CI runner's frame rate.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install verification dependencies
+        # playwright-core has no browser download; the full `playwright` package does, and
+        # ci-verify.mjs falls back to its Chromium when no system Chrome is present.
+        run: npm install --no-save playwright@1.65.1 pngjs@7
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Verify
+        run: node tools/ci-verify.mjs --timeout 90000
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-evidence
+          path: reports/ci/
+          if-no-files-found: warn
