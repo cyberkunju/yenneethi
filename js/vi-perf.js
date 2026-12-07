@@ -195,7 +195,10 @@
     if (typeof npcs !== 'undefined') for (let i = 0; i < npcs.length; i++) if (npcs[i]?.g) skipRoots.add(npcs[i].g);
 
     const targetSet = new Set(typeof targets !== 'undefined' ? targets : []);
-    const CELL = 320;
+    // Chunk size. Measured: 320 m and 1200 m produce the same draw-call count, because the
+  // chunk count is driven by material fragmentation, not by cell count. Kept at 320 so
+  // frustum culling still helps in the wide/overview views.
+  const CELL = 320;
     const GLOBAL_IDX_LIMIT = 18000; // <= 6,000 tris across entire city -> 1 global draw call!
     const MAX_VERTS = 24000;
     const DYNAMIC_NAME = /viCrowd|viPerson|viTrafficDriver|viEjected|viHeli|viDio|rotor|beacon|ring|carLOD|gate|door/i;
@@ -231,7 +234,11 @@
     }
     function canBakeVC(m) {
       if (!m || m.transparent || m.alphaTest > 0 || m.map || m.alphaMap || m.normalMap || m.roughnessMap || m.metalnessMap || m.emissiveMap || m.aoMap || m.bumpMap) return false;
-      if (m.onBeforeCompile && m.onBeforeCompile.toString().length > 40) return false;
+      // vi-world.js installs its own onBeforeCompile on every PBR material to inject the sun
+      // shadow lookup. That must NOT disqualify a material from vertex-colour baking, or the
+      // whole batcher silently stops working (measured: vcBaked 4,977 -> 1,457 and draw calls
+      // up ~40%). Only a *foreign* onBeforeCompile is a reason to skip.
+      if (m.onBeforeCompile && m.onBeforeCompile.toString().length > 40 && !(m.userData && m.userData.__sunShadowPatched)) return false;
       if (m.isMeshBasicMaterial) return true;
       if (m.isMeshStandardMaterial && !m.isMeshPhysicalMaterial) {
         const em = m.emissive;
@@ -242,7 +249,8 @@
     }
 
     function canonicalMat(m) {
-      if (!m || m.isShaderMaterial || m.isRawShaderMaterial || (m.onBeforeCompile && m.onBeforeCompile.toString().length > 40)) return m;
+      if (!m || m.isShaderMaterial || m.isRawShaderMaterial) return m;
+      if (m.onBeforeCompile && m.onBeforeCompile.toString().length > 40 && !(m.userData && m.userData.__sunShadowPatched)) return m;
       const sig = [
         m.type,
         m.color ? m.color.getHexString() : '',

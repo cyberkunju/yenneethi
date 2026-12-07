@@ -108,6 +108,7 @@
 
   /* ---------- 4. Stats ---------- */
   function getStats() {
+    instrumentComposer();   // re-attach if the composer was rebuilt by a settings change
     const base = (P && P.getStats) ? P.getStats() : {};
     const mem = (ren && ren.info && ren.info.memory) ? ren.info.memory : {};
     const progs = (ren && ren.info && ren.info.programs) ? ren.info.programs.length : 0;
@@ -131,6 +132,11 @@
       post: base.post || 'unknown',
       shadowsOn: !!base.shadowsOn,
       objects, meshes, skinned, lights,
+      preset: base.preset || 'unknown',
+      cpuMs: base.cpuMs || 0,
+      shadowCadence: base.shadowCadence || 0,
+      shadowSize: base.shadowSize || 0,
+      batchStats: base.batchStats || null,
       state: { ...state },
     };
   }

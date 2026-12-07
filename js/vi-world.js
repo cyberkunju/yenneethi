@@ -318,6 +318,10 @@
     if (!m || _shadowPatched.has(m)) return;
     if (!(m.isMeshStandardMaterial || m.isMeshPhysicalMaterial)) return;
     _shadowPatched.add(m);
+    // Tag so the static batcher's canBakeVC()/canonicalMat() know this onBeforeCompile is
+    // ours and must not disqualify the material from vertex-colour baking.
+    if (!m.userData) m.userData = {};
+    m.userData.__sunShadowPatched = true;
     const prev = m.onBeforeCompile;
     m.onBeforeCompile = function (shader, renderer) {
       if (prev) prev.call(this, shader, renderer);
