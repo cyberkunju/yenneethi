@@ -4654,11 +4654,14 @@ function toggleWalkRun() {
   showMsg(S.moveMode === 'walk' ? 'GAIT: WALKING PACE' : 'GAIT: ATHLETIC RUN', 1.1);
 }
 function toggleCameraMode() {
-  S.camMode = (S.camMode + 1) % 3;
-  const labels = ['CAM: SHOULDER [C]', 'CAM: FRONT VIEW [C]', 'CAM: WIDE [C]'];
+  S.camMode = (S.camMode + 1) % 4;
+  const labels = ['CAM: SHOULDER [C]', 'CAM: FRONT VIEW [C]', 'CAM: WIDE [C]', 'CAM: HOOD [C]'];
   UI.camBadge.textContent = labels[S.camMode];
   UI.camBadge.classList.toggle('front', S.camMode === 1);
-  showMsg(S.camMode === 1 ? 'CAMERA: FRONT CHARACTER SHOWCASE' : S.camMode === 2 ? 'CAMERA: WIDE ACTION VIEW' : 'CAMERA: TACTICAL SHOULDER', 1.1);
+  showMsg(S.camMode === 1 ? 'CAMERA: FRONT CHARACTER SHOWCASE'
+    : S.camMode === 2 ? 'CAMERA: WIDE ACTION VIEW'
+    : S.camMode === 3 ? 'CAMERA: HOOD / COCKPIT'
+    : 'CAMERA: TACTICAL SHOULDER', 1.1);
 }
 function toggleScopeAttachment() {
   S.hasScope = !S.hasScope;
@@ -5581,12 +5584,31 @@ function frame() {
 
     const cSpd = Math.hypot(car.vx, car.vz);
     const frontCarView = S.camMode === 1;
+    const hoodView = S.camMode === 3;
     const nitroFovBoost = car._nitroActive ? 9.5 : 0;
-    const targetFov = frontCarView ? 58 : (68 + clamp(cSpd * 0.52, 0, 17) + nitroFovBoost);
+    const targetFov = frontCarView ? 58 : hoodView ? (72 + clamp(cSpd * 0.42, 0, 13) + nitroFovBoost)
+      : (68 + clamp(cSpd * 0.52, 0, 17) + nitroFovBoost);
     cam.fov += (targetFov - cam.fov) * Math.min(1, dt * 8);
     cam.updateProjectionMatrix();
 
-    if (frontCarView) {
+    if (hoodView) {
+      /* Hood / cockpit camera. The car models have no interior, so a camera at driver eye
+         height sits inside the body shell and renders its back faces (measured: at y=1.16
+         the frame was almost entirely car interior). It rides just above the roof instead —
+         the car is 1.32 m tall, so 1.44 m clears it and still shows the nose below. */
+      const fSin = Math.sin(cg.rotation.y), fCos = Math.cos(cg.rotation.y);
+      const rSin = Math.cos(cg.rotation.y), rCos = -Math.sin(cg.rotation.y);
+      const seatX = cg.position.x + rSin * 0.30 + fSin * 0.95;
+      const seatZ = cg.position.z + rCos * 0.30 + fCos * 0.95;
+      cam.position.set(seatX, cg.position.y + 1.44, seatZ);
+      // look forward along the car, with a little pitch from the mouse
+      const pitch = clamp(S.pitch * 0.6, -0.5, 0.5);
+      cam.lookAt(
+        seatX + fSin * 12,
+        cg.position.y + 1.44 + Math.sin(pitch) * 12,
+        seatZ + fCos * 12
+      );
+    } else if (frontCarView) {
       const fSin = Math.sin(cg.rotation.y), fCos = Math.cos(cg.rotation.y);
       const rSin = Math.cos(cg.rotation.y), rCos = -Math.sin(cg.rotation.y);
       camP.set(cg.position.x + rSin * 0.38, 1.08, cg.position.z + rCos * 0.38);
