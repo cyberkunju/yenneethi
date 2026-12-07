@@ -1146,6 +1146,57 @@ for (let i = -N; i <= N; i++) {
 }
 scene.add(curbH, curbV);
 
+/* ---------- Street furniture: bollards, bins, planters ----------
+ * The sidewalks were bare slabs with nothing on them, which is a large part of why the
+ * street read as a blockout. These are three InstancedMeshes for the whole city (3 draw
+ * calls), placed just inside the curb line on every block. */
+{
+  const bollardMat = new THREE.MeshStandardMaterial({ color: 0x2b2f38, roughness: 0.55, metalness: 0.55 });
+  const binMat = new THREE.MeshStandardMaterial({ color: 0x1f3a2c, roughness: 0.72, metalness: 0.25 });
+  const planterMat = new THREE.MeshStandardMaterial({ color: 0x6b5a48, roughness: 0.9, metalness: 0.02 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f5a26, roughness: 0.85, metalness: 0.0 });
+
+  const bollardGeo = new THREE.CylinderGeometry(0.09, 0.11, 0.95, 8);
+  const binGeo = new THREE.CylinderGeometry(0.32, 0.28, 1.05, 10);
+  const planterGeo = new THREE.BoxGeometry(1.5, 0.55, 1.5);
+  const leafGeo = new THREE.SphereGeometry(0.62, 8, 6);
+
+  const bollards = [], bins = [], planters = [], leaves = [];
+  const INSET = 28.9;   // just inside the 29.94 m curb line, clear of the building line
+  for (let i = -N; i <= N; i++) {
+    for (let j = -N; j <= N; j++) {
+      const cx = i * P, cz = j * P;
+      // bollards at the four corners of the block
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) bollards.push([cx + sx * INSET, cz + sz * INSET]);
+      // a bin and a planter on opposite edges, offset per block so it does not look stamped
+      const o = ((i * 7 + j * 13) % 5) - 2;
+      bins.push([cx + o * 2.2, cz - INSET]);
+      planters.push([cx - INSET, cz + o * 2.2]);
+      leaves.push([cx - INSET, cz + o * 2.2]);
+    }
+  }
+  const mkInst = (geo, mat, list, y, scaleY) => {
+    const im = new THREE.InstancedMesh(geo, mat, list.length);
+    const o3 = new THREE.Object3D();
+    list.forEach((p, k) => {
+      o3.position.set(p[0], y, p[1]);
+      o3.rotation.set(0, 0, 0);
+      o3.scale.set(1, scaleY || 1, 1);
+      o3.updateMatrix();
+      im.setMatrixAt(k, o3.matrix);
+    });
+    im.instanceMatrix.needsUpdate = true;
+    im.castShadow = true; im.receiveShadow = true;
+    scene.add(im);
+    return im;
+  };
+  mkInst(bollardGeo, bollardMat, bollards, 0.15 + 0.475);
+  mkInst(binGeo, binMat, bins, 0.15 + 0.525);
+  mkInst(planterGeo, planterMat, planters, 0.15 + 0.275);
+  const leafIM = mkInst(leafGeo, leafMat, leaves, 0.15 + 0.55 + 0.42);
+  leafIM.castShadow = false;
+}
+
 // Batched Road Lane Markings: 2 draw calls total instead of 90 individual PlaneGeometry meshes + 45 cloned textures!
 const L = (2 * N + 2) * P;
 {
@@ -5450,7 +5501,7 @@ frame();
 </script>
 <script src="js/vice-gta.js?v=10a"></script>
 <script src="js/vi-world.js?v=17g"></script>
-<script src="js/vi-city.js?v=18a"></script>
+<script src="js/vi-city.js?v=18c"></script>
 <script src="js/vi-perf.js?v=17b"></script>
 <script src="js/vi-hud.js?v=16b"></script>
 <script src="js/vi-drive.js?v=11a"></script>
