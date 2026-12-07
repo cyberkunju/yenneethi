@@ -343,16 +343,28 @@ props, and the character controller — not for the vehicle model, which already
 
 ## 6. TIER 3 — Content
 
-### T3-1 · Missions, story and economy (old P10) — **XL**
-**Why:** there is no mission framework. The player can only drive around and shoot.
+### T3-1 · Missions, story and economy (old P10) — **IN PROGRESS**
+**Why:** there was exactly one hardcoded objective ("get to the stage") and no structure for
+anything else.
 
-**What:**
-1. **Mission framework** — objectives, checkpoints, fail states, retries, map markers.
-2. **Story arc** for Jason and Lucia tied to the YEN NEETHI event programme; character
-   switching inside missions.
-3. **Cutscenes** — camera rails, DOF, subtitles, voice lines.
-4. **Economy** — shops, clothing, car customisation, property, phone apps.
-5. **Save/load** extended to mission progress (currently only cash/kills/position/weapon).
+**Done:**
+1. ✅ **Mission framework** (`js/vi-missions.js`) — missions made of ordered steps, each with
+   a type, a completion test and a HUD line, plus rewards, retries and save/load
+   (`snapshot()` / `restore()`). Step types: `reach`, `deliver` (must be driving), `kill`
+   (civ or cop), `survive`, `steal` (carjack). Four missions ship: stage, expressway (2
+   steps), heat (kill 2 cops then survive 25 s), wheels (carjack then deliver).
+2. ✅ **HUD integration** — new `__viHud.setMission()` hook so the framework drives the
+   objective line, step counter and live GPS distance instead of fighting the HUD for it.
+
+**Remaining:**
+3. **Mission markers in the world** — 3D objective beacons, not just minimap blips.
+4. **Fail states** — death, vehicle destroyed, target escaped, time limit.
+5. **Cutscenes** — camera rails, DOF, subtitles, voice lines.
+6. **Story arc** for Jason and Lucia tied to the YEN NEETHI event programme.
+7. **Economy** — shops, clothing, car customisation, property, phone apps.
+8. **Save/load extended to mission progress** (the framework exposes snapshot/restore but
+   `vi-save.js` does not call them yet).
+9. **Mission select UI** in the pause menu.
 
 **Gate:** three complete missions playable start to finish with save/load.
 
