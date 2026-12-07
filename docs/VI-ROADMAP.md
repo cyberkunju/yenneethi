@@ -390,10 +390,28 @@ foley, no score.
 
 ## 7. TIER 4 — Ship
 
-### T4-1 · Accessibility and input (old P13) — **M**
+### T4-1 · Accessibility and input (old P13) — **IN PROGRESS**
 Quality presets (Low/Medium/High/Ultra) wired to shadows, post, crowd density and draw
 distance; gamepad support with remapping; subtitle size, colour-blind-safe HUD, motion-blur
 and camera-shake toggles, hold-vs-toggle options.
+
+**Done:**
+1. ✅ **Quality presets** — `vi-perf.js` PRESETS (ultra / high / balanced / performance) drive
+   shadows (size, cadence, frustum span), post mode, crowd density, draw distance and SSAO,
+   resolved from a boot-time GPU + CPU probe.
+2. ✅ **Gamepad support** (`js/vi-input.js`) — polls the Gamepad API and drives the existing
+   input surfaces: left stick → `touchInput` analog movement, right stick → synthetic
+   `mousemove` look, buttons → the `keys` map, triggers → `S.fire`.
+3. ✅ **Colour-blind HUD palettes** — deuteranopia / protanopia / tritanopia via a targeted
+   hue-rotate on the HUD layer only (the 3D scene is untouched).
+4. ✅ **Reduce-motion switch** — sets `window.__viReduceMotion` for the camera-shake and
+   FOV-kick code. Both toggles persist in `localStorage`.
+
+**Remaining:**
+5. **Button remapping UI** and hold-vs-toggle options.
+6. **Subtitle size** control.
+7. **Motion-blur toggle** (once motion blur exists).
+8. **Wire the accessibility toggles into the settings menu** (they are API-only right now).
 
 **Gate:** `tools/eyes.mjs --mobile` captures a clean HUD; 30 FPS on a mid-range phone at Low.
 
