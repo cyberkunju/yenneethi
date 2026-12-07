@@ -4148,7 +4148,22 @@ const SFX = {
   carDoor(open) { tone(open ? 160 : 120, 0.14, 0.38, 'triangle', open ? 240 : 75); noise(0.12, 700, 0.28); },
   carStart() { tone(75, 0.35, 0.32, 'sawtooth', 165); setTimeout(() => tone(110, 0.25, 0.22, 'sawtooth', 90), 220); },
   horn() { tone(330, 0.24, 0.24, 'sawtooth'); tone(415, 0.24, 0.22, 'sawtooth'); },
-  screech() { noise(0.12, 2200, 0.14, 'bandpass'); }
+  screech() { noise(0.12, 2200, 0.14, 'bandpass'); },
+  /* ---- foley: clothing and vehicle interaction ---- */
+  // Fabric rustle. Band-passed noise with no tonal component, so it sits under the
+  // footstep rather than competing with it; louder and brighter when running.
+  rustle(v) {
+    const run = v > 2.6;
+    noise(run ? 0.085 : 0.11, run ? 2700 : 1750, run ? 0.055 : 0.032, 'bandpass');
+  },
+  // Door handle: a small mechanical click before the hinge sound.
+  doorHandle() { tone(1500, 0.028, 0.13, 'square'); noise(0.035, 3400, 0.09, 'highpass'); },
+  // Sitting into the seat: a soft low thump with a leather/foam settle.
+  seat() { noise(0.17, 430, 0.15, 'lowpass'); tone(92, 0.13, 0.10, 'sine', 58); },
+  // Gear change: two short mechanical clicks.
+  gearShift() { tone(540, 0.035, 0.15, 'square'); setTimeout(() => tone(390, 0.045, 0.13, 'square'), 55); },
+  // Handbrake ratchet.
+  handbrake() { noise(0.045, 2700, 0.13, 'highpass'); tone(250, 0.055, 0.11, 'square', 165); }
 };
 
 /* ---------- HUD References & Combat / Map Helpers ---------- */
@@ -4525,6 +4540,7 @@ function tryToggleVehicle() {
     S.vel.set(0, 0, 0);
 
     car.doorOpen = 0.95;
+    SFX.doorHandle();
     SFX.carDoor(true);
     setTimeout(() => { car.doorOpen = 0; SFX.carDoor(false); }, 360);
 
@@ -4551,7 +4567,9 @@ function tryToggleVehicle() {
     S.rmb = false;
     laser.visible = dot.visible = false;
     car.doorOpen = 1.05;
+    SFX.doorHandle();
     SFX.carDoor(true);
+    setTimeout(() => { if (S.inCar === car) SFX.seat(); }, 420);
     UI.carPrompt.style.display = 'none';
     showMsg(`ENTERING ${car.spec.name}${car.spec.paint ? ' · ' + car.spec.paint : ''}`, 1.4);
   }
@@ -5138,6 +5156,13 @@ function frame() {
       const throt = lock ? clamp(keyThrot + joyThrot, -1, 1) : 0;
       const steerIn = lock ? clamp(keySteer + joySteer, -1, 1) : 0;
       const handbrake = lock && Boolean(keys.Space);
+      // handbrake ratchet on the rising edge only
+      if (handbrake && !car._hbPrev) SFX.handbrake();
+      car._hbPrev = handbrake;
+      // gear change: fire when the throttle direction flips (drive <-> reverse)
+      const gearDir = throt > 0.15 ? 1 : throt < -0.15 ? -1 : 0;
+      if (gearDir && car._gearDir && gearDir !== car._gearDir) SFX.gearShift();
+      if (gearDir) car._gearDir = gearDir;
       const nitroOn = !!(lock && (keys.ShiftLeft || keys.ShiftRight) && throt > 0.2 && car.nitro > 2);
 
       if (nitroOn) car.nitro = Math.max(0, car.nitro - 26 * dt);
@@ -5564,7 +5589,7 @@ function frame() {
     const amp = clamp(mv / 2.2, 0, 1);
     S.ph += mv * dt * (2.55 - runRatio * 0.45);
     const st = Math.floor(S.ph / Math.PI);
-    if (st !== S.st) { S.st = st; if (S.ground && mv > 0.6) SFX.step(runRatio > 0.45); }
+    if (st !== S.st) { S.st = st; if (S.ground && mv > 0.6) { SFX.step(runRatio > 0.45); SFX.rustle(mv); } }
     S.land = Math.max(0, (S.land || 0) - dt);
 
     pl.position.set(S.pos.x, S.y, S.pos.z);
