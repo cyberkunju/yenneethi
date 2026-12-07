@@ -68,6 +68,54 @@ path (single-pass forward, no composer), not more culling.
   chunks span the whole map and cannot be streamed by distance. Streaming needs the batcher
   to bucket by cell only, which trades draw calls for cullability.
 
+### H-5 · Vehicles drove tail-first, and the bus camera sat inside the bus — DONE
+Four defects, all found by measuring the live scene instead of reading the code.
+
+1. **The whole fleet drove backwards.** The game moves a car toward +Z at yaw 0
+   (`_carFwd = (sin yaw, 0, cos yaw)`), so car space must end up nose-toward +Z. Measured in
+   model space (mesh-local, before any car-space rotation):
+
+   | Asset | `Projector_Glass` (headlight) z | `Taillight_Glass` z | nose |
+   |---|---|---|---|
+   | Ferrari GLB | −1.79 | +0.89 | −Z |
+   | Fleet GLBs (sedan) | +2.29 | −2.29 | +Z |
+
+   The two sets are modelled 180° apart but both went through the same `CAR_YAW_FIX = π`.
+   That left the Ferrari correct and **every sedan/van/pickup/suv/hatchback/bus/taxi facing
+   backwards** — parked cars nose-down the wrong way, traffic driving in reverse.
+   `normalizeCarModel()` now takes a per-asset yaw fix (`CAR_YAW_FIX = π` for the Ferrari,
+   `FLEET_YAW_FIX = 0` for the fleet). Verified live: 12/12 traffic cars move with
+   `dot(movement, nose) = 1.000`; it was −1 before.
+2. **The bus chase camera was inside the bus.** The in-car rig was tuned around a
+   4.4 m / 1.32 m car. On the 11 m / 3.0 m bus the chase distance was still 5.4 m from the
+   centre — inside its own 5.5 m rear overhang — and camera collision made it worse by
+   clamping the eye to ~4.6 m. The entire screen filled with the inside of the body shell.
+   The rig now derives from the vehicle: chase distance `+2.3 m` per metre of half-length
+   beyond a car, eye height above the roof for anything taller than 1.9 m, and when
+   collision leaves no room behind, the camera **rises over the roof** instead of burying
+   itself in the body. Hood and front-showcase cameras use the same dimensions.
+   A 4.4 m car still measures 5.36 m / y 2.03 exactly as before — no regression.
+   Evidence: `reports/screenshots/bus-drive-after.png` (before: `bus-drive-before.png`).
+3. **Headlight dressing was hardcoded for a car.** The shared light pool, lens glints and
+   ground shadow in `vi-world.js` were authored at z = 2.05 / 2.08 with a 2.4 × 5.0 blob and
+   reused verbatim on every vehicle. On the bus that put the light pool 3.4 m behind its own
+   nose, the glints inside the cabin and the shadow over a third of the body.
+   `makeGLBCar()` now reads the real lens position off the `Projector_Glass` mesh and records
+   the vehicle's real dimensions; `dressCar()` scales the blob, offsets the beam to the lens
+   and places the glints on it. Measured beam start per class: Ferrari 1.79, sedan 2.14,
+   taxi 2.24, suv 2.29, pickup 2.44, van 2.54, **bus 5.44** (was 2.05 for all).
+4. **Stale matrix when reading the lens position.** The car group is not in the scene graph
+   when `makeGLBCar()` runs, so its `matrixWorld` was stale and `worldToLocal()` returned
+   model-space coordinates. Added an explicit `updateMatrixWorld(true)` first.
+
+**Also closed: there is no GPU resource leak.** Instrumenting the `THREE.CanvasTexture` /
+`DataTexture` / `Texture` / `WebGLRenderTarget` / `BufferGeometry` constructors for 15 s of
+live play captured **zero** constructions. The `renderer.info.memory` growth seen during a
+soak (textures 240 → 427 over 45 s) is lazy first-use upload of already-loaded assets as new
+content enters the view, not a leak — which is why the JS heap stayed flat.
+
+Desktop after the fixes: **92.8 fps, p50 10.16 ms, p99 17.64 ms, 0 frames over 33 ms.**
+
 ---
 
 ## 0. Status at a glance
