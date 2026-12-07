@@ -444,10 +444,22 @@
     if (P.deadT >= 0) { P.deadT = -1; P.limp = null; P.inner.position.y = P.baseY; play(P, 'walk_neutral_01', 0, Math.random()); P.mixer.update(0.016); relaxArms(P, g, false); curlFingers(P, 0.48); }
     const t = shouldAnimate(P, g, dt); if (!t) return;
     const pmul = n.panic > 0 ? 2.4 : 1, v = Math.abs(n.s) * pmul * (n.flinch > 0 ? 0.25 : 1);
-    const run = v > 2.6, name = run ? 'run_neutral' : 'walk_neutral_01';
-    const a = play(P, name, 0.25);
-    const base = ST.speeds[P.g + (run ? 'run' : 'walk')] || (run ? 3.6 : 1.35);
-    if (a) a.timeScale = Math.min(2.2, Math.max(0.45, v / base));
+    /* Idle scenarios. game.html stops advancing the pedestrian along its ring for a few
+       seconds and sets n.idleKind; here that turns into one of the four idle clips the
+       Rocketbox cast ships with. Panic cancels it — a fleeing pedestrian does not stop to
+       check their phone. */
+    const idle = (n.idle || 0) > 0 && !(n.panic > 0);
+    const run = !idle && v > 2.6;
+    const name = idle ? IDLE_CLIPS[(n.idleKind || 0) % IDLE_CLIPS.length]
+                      : (run ? 'run_neutral' : 'walk_neutral_01');
+    const a = play(P, name, idle ? 0.35 : 0.25);
+    if (a) {
+      if (idle) a.timeScale = 1;
+      else {
+        const base = ST.speeds[P.g + (run ? 'run' : 'walk')] || (run ? 3.6 : 1.35);
+        a.timeScale = Math.min(2.2, Math.max(0.45, v / base));
+      }
+    }
     P.mixer.update(t);
     relaxArms(P, g, run);
     curlFingers(P, run ? 0.78 : 0.48);
@@ -455,6 +467,9 @@
 
   /* ---------- stage crowd ---------- */
   const STAGE_DANCE = ['dancing_cool', 'dancing_neutral', 'cheer_01', 'claphands_01', 'dancing_cool', 'cheer_01'];
+  /* Idle scenarios a street pedestrian can stop and perform. All four ship with the
+     Rocketbox cast, so no extra assets. */
+  const IDLE_CLIPS = ['idle_look_around_01', 'cell_phone_textmessage', 'gestic_talk_neutral_01', 'idle_neutral_01'];
   const proxyGeo = new THREE.CylinderGeometry(0.26, 0.26, 1.76, 8).translate(0, 0.88, 0);
   const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
   function spots(n) {

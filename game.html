@@ -3694,7 +3694,7 @@ for (let n = 0; n < 80; n++) {
     t: R(0, 216), s: R(1.2, 2.0) * (Math.random() < 0.5 ? 1 : -1),
     ph: R(0, 6), dead: 0, hp: 100, flinch: 0, panic: 0, fallRoll: 0,
     ragdoll: false, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, spinZ: 0,
-    cross: null, lastCorner: -1
+    cross: null, lastCorner: -1, idle: 0, idleKind: 0
   };
   g.userData.npc = o;
   npcs.push(o);
@@ -5930,6 +5930,18 @@ function frame() {
 
     n.t += n.s * pm * dt * (n.flinch > 0 ? 0.25 : 1);
 
+    /* Idle scenario: occasionally stop for a few seconds and do something (check a phone,
+       look around, talk). Panic cancels it — a fleeing pedestrian does not stop to text.
+       vi-crowd.js turns n.idleKind into one of the four idle clips. */
+    if (n.panic > 0) n.idle = 0;
+    if (n.idle > 0) {
+      n.idle = Math.max(0, n.idle - dt);
+      n.t -= n.s * pm * dt * (n.flinch > 0 ? 0.25 : 1);   // undo the advance: stand still
+    } else if (Math.random() < 0.00022) {
+      n.idle = R(2.5, 6.5);
+      n.idleKind = (Math.random() * 4) | 0;
+    }
+
     /* At each corner, decide whether to turn or cross. 22% keeps the streets busy
        without turning every pedestrian into a jaywalker. */
     const cornerNow = Math.floor(n.t / 54);
@@ -6014,7 +6026,7 @@ frame();
 <script src="js/vi-drive.js?v=11a"></script>
 <script src="js/vi-police.js?v=11b"></script>
 <script src="js/vi-character.js?v=13a"></script>
-<script src="js/vi-crowd.js?v=13a"></script>
+<script src="js/vi-crowd.js?v=14a"></script>
 <script src="js/vi-drivers.js?v=12a"></script>
 <script src="js/vi-wanted.js?v=10a"></script>
 <script src="js/vi-weapons.js?v=13a"></script>
