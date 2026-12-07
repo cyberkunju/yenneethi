@@ -490,9 +490,18 @@ and camera-shake toggles, hold-vs-toggle options.
 
 **Remaining:**
 5. **Button remapping UI** and hold-vs-toggle options.
-6. **Subtitle size** control.
+6. ✅ **Subtitle size** control — normal / large / xl, applied as a `--vi-sub-scale` CSS custom
+   property on the HUD root so the subtitle element's own rule still owns the layout.
 7. **Motion-blur toggle** (once motion blur exists).
-8. **Wire the accessibility toggles into the settings menu** (they are API-only right now).
+8. ✅ **Accessibility toggles wired into the settings menu** — colour-blind mode (off /
+   deuteranopia / protanopia / tritanopia) and reduce-motion are now settings rows instead of
+   console-only API. One ordering bug found and fixed: `vi-hud.js` loads before `vi-input.js`,
+   so calling `__viInput.setColourBlind` from `applySet()` silently did nothing while the
+   pure-CSS subtitle size worked — a half-working state that is easy to ship. Now retries until
+   `__viInput` exists.
+   Verified: subtitle xl → 27.2px computed; deuteranopia → HUD filter
+   `hue-rotate(-18deg) saturate(1.15)`; reduce motion → `window.__viReduceMotion` true;
+   settings menu shows 16 rows. Evidence: `reports/screenshots/T4-1-settings.png`.
 
 **Gate:** `tools/eyes.mjs --mobile` captures a clean HUD; 30 FPS on a mid-range phone at Low.
 
