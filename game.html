@@ -1580,6 +1580,24 @@ function buildEnterableTower(cx, cz, isHeroTower = false) {
   bldRects.push([cx - HW, cx + HW, cz - HW, cz + HW, true]);
 }
 
+/* ---------- Landmark slots (T1-2 modular building kit) ----------
+   These four-block positions are left EMPTY here and filled by js/vi-buildings.js
+   with real authored GLB towers (art-deco / glass curtain wall / Miami deco mid-rise).
+   Reserving the slot means no generic box is generated underneath, so the authored
+   model never has to be swapped in after the static batcher has already merged it. */
+const LANDMARK_SLOTS = [
+  { i: -1, j: -1, ox: -13, oz: -13, kind: 'artdeco' },
+  { i:  1, j: -1, ox:  13, oz: -13, kind: 'glass'   },
+  { i: -1, j:  1, ox:  13, oz:  13, kind: 'midrise' },
+  { i:  1, j:  1, ox: -13, oz: -13, kind: 'artdeco' },
+  { i:  0, j: -1, ox:  13, oz:  13, kind: 'glass'   },
+  { i:  0, j:  1, ox: -13, oz: -13, kind: 'midrise' },
+];
+const LANDMARK_AT = new Map();
+for (const L of LANDMARK_SLOTS) LANDMARK_AT.set(L.i + '|' + L.j + '|' + L.ox + '|' + L.oz, L.kind);
+window.__viLandmarkSlots = [];
+window.__viLandmarkAt = LANDMARK_AT;
+
 for (let i = -N; i <= N; i++) {
   for (let j = -N; j <= N; j++) {
     for (const [ox, oz] of [[-13, -13], [13, -13], [-13, 13], [13, 13]]) {
@@ -1587,6 +1605,12 @@ for (let i = -N; i <= N; i++) {
       const isDistrictTower = (ox === -13 && oz === 13 && ((Math.abs(i) + Math.abs(j)) % 2 === 0));
       if (isHeroSlot || isDistrictTower) {
         buildEnterableTower(i * P + ox, j * P + oz, isHeroSlot);
+        continue;
+      }
+
+      const lmKind = LANDMARK_AT.get(i + '|' + j + '|' + ox + '|' + oz);
+      if (lmKind) {
+        window.__viLandmarkSlots.push({ x: i * P + ox, z: j * P + oz, kind: lmKind });
         continue;
       }
 
@@ -5255,12 +5279,25 @@ function frame() {
     pose(pl, S.ph, amp, runRatio, !S.ground, tm, Math.sin((S.land / 0.3) * Math.PI));
 
     // Camera Positioning, 1st-Person Magnified Scope Mode & Indoor Comfort Framing
-    const scopedActive = S.rmb && S.hasScope && S.rel <= 0;
+    // __viCamLock: set by vi-inspect.js / vi-buildings.js to pin the camera to an exact
+    // pose for deterministic landmark evidence shots. The chase rig below is skipped
+    // entirely while it is active, so a screenshot of a 71 m tower is reproducible.
+    let scopedActive = false, dist = 3.65, dir = new V(0, 0, -1);
+    if (window.__viCamLock) {
+      const L = window.__viCamLock;
+      cam.position.set(L.pos[0], L.pos[1], L.pos[2]);
+      cam.lookAt(L.look[0], L.look[1], L.look[2]);
+      if (L.fov) { cam.fov = L.fov; cam.updateProjectionMatrix(); }
+      pl.visible = !!L.showPlayer;
+      dir.copy(cam.getWorldDirection(new V()));
+      if (L.frames !== undefined) { L.frames--; if (L.frames <= 0) window.__viCamLock = null; }
+    } else {
+    scopedActive = S.rmb && S.hasScope && S.rel <= 0;
     const aimk = S.rmb ? 1 : 0;
     const frontInspect = (!scopedActive && S.camMode === 1 && !S.rmb && S.aimT <= 0 && S.rel <= 0);
     const indoorTight = S.insideBld ? 2.45 : 3.65;
     const baseDist = S.camMode === 2 ? (S.insideBld ? 2.85 : 4.85) : (frontInspect ? 2.35 : indoorTight);
-    const dist = baseDist - (baseDist - 1.95) * aimk;
+    dist = baseDist - (baseDist - 1.95) * aimk;
     const sh = frontInspect ? 0.14 : ((S.insideBld ? 0.62 : 0.82) - 0.20 * aimk);
 
     const targetFov = scopedActive
@@ -5273,7 +5310,7 @@ function frame() {
     const effPitch = S.pitch + Math.sin(tm * 1.9) * swayScale;
     const effYaw = S.yaw + Math.cos(tm * 1.3) * swayScale;
     const cp = Math.cos(effPitch), sYaw = Math.sin(effYaw), cYaw = Math.cos(effYaw);
-    const dir = new V(-sYaw * cp, Math.sin(effPitch), -cYaw * cp);
+    dir.set(-sYaw * cp, Math.sin(effPitch), -cYaw * cp);
     camP.set(S.pos.x, S.y + (frontInspect ? 1.24 : 1.56), S.pos.z);
 
     if (scopedActive) {
@@ -5298,6 +5335,7 @@ function frame() {
       if (frontInspect) cam.lookAt(camP);
       else cam.lookAt(cam.position.clone().add(dir));
     }
+    } // end __viCamLock else
 
     // Ultra-fast analytic + 12-tri proxy aim raycast (60Hz when aiming/firing, 15Hz idle hip -> -55ms CPU on 4x-throttled phones!)
     if (S.rmb || S.fire || scopedActive || (_simFrame & 3) === 0) {
@@ -5584,6 +5622,7 @@ frame();
 <script src="js/vice-gta.js?v=10a"></script>
 <script src="js/vi-world.js?v=20a"></script>
 <script src="js/vi-city.js?v=19c"></script>
+<script src="js/vi-buildings.js?v=1e"></script>
 <script src="js/vi-perf.js?v=20a"></script>
 <script src="js/vi-hud.js?v=21a"></script>
 <script src="js/vi-drive.js?v=11a"></script>
@@ -5598,7 +5637,7 @@ frame();
 <script src="js/vi-audio.js?v=1e"></script>
 <script src="js/vi-input.js?v=1a"></script>
 <script src="js/vi-missions.js?v=1e"></script>
-<script src="js/vi-inspect.js?v=1d"></script>
+<script src="js/vi-inspect.js?v=20"></script>
 <script src="js/vi-boot.js?v=10a"></script>
 </body>
 </html>

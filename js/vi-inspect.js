@@ -68,9 +68,28 @@
     overview:      { pos: [0, 0, 34],    yaw: Math.PI,        note: 'downtown, wide' },
   };
 
+  /* ---------- 2b. Landmark camera locks (T1-2 modular building kit) ----------
+   * The six authored landmark towers are 26-105 m tall and sit inside a dense
+   * 40-90 m block, so no ground-level chase-camera position has a clear line of
+   * sight to them (verified: 48 candidate ring positions, 0 clear). These locks
+   * pin the camera to an aerial three-quarter pose instead, which is both the
+   * only unobstructed angle and a repeatable one. */
+  const LANDMARK_CAMS = {
+    landmark_artdeco: { pos: [-89, 175, -18], look: [-89, 40, -89], fov: 46, note: 'art-deco tower, aerial 3/4' },
+    landmark_glass:   { pos: [89, 210, -18],  look: [89, 52, -89],  fov: 46, note: 'glass curtain-wall tower, aerial 3/4' },
+    landmark_midrise: { pos: [-63, 78, 152],  look: [-63, 14, 89],  fov: 46, note: 'Miami deco mid-rise, aerial 3/4' },
+    landmark_row:     { pos: [0, 260, 230],   look: [0, 20, 0],     fov: 52, note: 'whole skyline with all landmarks' },
+  };
+
   function applyViewpoint(name) {
     const v = VIEWPOINTS[name];
-    if (!v) return false;
+    if (!v) {
+      // landmark camera locks are a separate mechanism: pin the camera, skip the chase rig
+      const L = LANDMARK_CAMS[name];
+      if (!L) return false;
+      window.__viCamLock = { pos: L.pos, look: L.look, fov: L.fov, showPlayer: false, frames: 100000 };
+      return true;
+    }
     if (typeof S !== 'undefined' && S && S.pos) {
       S.pos.set(v.pos[0], v.pos[1], v.pos[2]);
       if (typeof S.yaw === 'number') S.yaw = v.yaw;
@@ -168,13 +187,21 @@
   /* ---------- 7. Public surface ---------- */
   window.__INSPECT__ = {
     ready,
-    viewpoints: Object.keys(VIEWPOINTS),
+    viewpoints: Object.keys(VIEWPOINTS).concat(Object.keys(LANDMARK_CAMS)),
     viewpointInfo: VIEWPOINTS,
+    landmarkCams: LANDMARK_CAMS,
     teleport(name) {
       const ok = applyViewpoint(name);
       if (ok) return screenshotReady();
       return Promise.resolve(false);
     },
+    /* Pin the camera to an exact pose for one evidence shot. The game's chase rig
+       is skipped while the lock is active (see __viCamLock in game.html). */
+    lockCam(pos, look, opts) {
+      window.__viCamLock = Object.assign({ pos, look, fov: 58, showPlayer: false, frames: 900 }, opts || {});
+      return screenshotReady();
+    },
+    unlockCam() { window.__viCamLock = null; },
     setState,
     getStats,
     screenshotReady,
