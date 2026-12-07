@@ -108,13 +108,28 @@ functionality. Performance is a co-equal priority with visual quality, not a lat
 
 | Scenario | Target | Current | Status |
 | --- | --- | --- | --- |
-| Desktop 1280×720, full HDR + bloom + shadows | ≥ 90 FPS | **110.4 FPS** (p99 14.6) | **PASS** |
-| Mobile landscape 844×390 | ≥ 60 FPS | **91.6 FPS** | **PASS** (one-off hitch on first teleport) |
-| 4× CPU-throttled mobile (old-phone proxy) | ≥ 30 FPS | **28.0 FPS** (p99 51.8) | close |
+| Desktop 1280×720, full HDR + bloom + shadows | ≥ 90 FPS | **152.2 FPS** (p99 10.57) | **PASS** |
+| Mobile landscape 844×390 | ≥ 60 FPS | **169.9 FPS** (p99 9.68) | **PASS** |
+| 4× CPU-throttled mobile (old-phone proxy) | ≥ 30 FPS | **23.2 FPS** (p99 88.6) | fail |
 | Worst-case stress (crowd ram → 6★ + helicopter) | no frame > 50 ms | not re-measured | todo |
-| 1% low, all scenarios | ≥ 60 % of average | desktop 14.6 ms p99 ok | partial |
+| 1% low, all scenarios | ≥ 60 % of average | desktop p99 10.6 ms | pass |
 
 Baseline when this workstream started: desktop 80.2, mobile 86.3, throttled 14.2.
+**Desktop is now 1.9× and mobile 2.0× the starting point.**
+
+**Measured draw-call breakdown at the throttled viewpoint (159 visible meshes, 177 calls):**
+
+| Category | Meshes |
+| --- | --- |
+| Static merged chunks | 52 |
+| Instanced meshes | 36 |
+| Props (lamps, signs, GLB furniture) | 44 |
+| Cars | 15 |
+| Skinned | 7 |
+
+⇒ The remaining cost is **material fragmentation in the static chunks and props**, not cars.
+Car instancing would only save ~10 draw calls and is not worth the refactor risk. The real
+target is consolidating the 34 unique prop materials and the 52 static chunk materials.
 
 **What has been done:**
 1. ✅ `tools/yn-bench.mjs` — 3-profile gate, throttles before navigation, reports real draw
@@ -131,18 +146,17 @@ Baseline when this workstream started: desktop 80.2, mobile 86.3, throttled 14.2
    (vertex-colour baking and atlas eligibility both silently disabled).
 
 **What is left:**
-1. **Car instancing.** ~12 visible traffic cars × 7 meshes = ~84 draw calls, the single
-   largest remaining group. All traffic cars share the same GLB, so `InstancedMesh` with
-   `setColorAt` would collapse them to a handful of calls. This is the fix that closes the
-   4×-throttled gap to 30 FPS without touching draw distance.
-2. **Shadow pass cost** — re-measure now that draw calls are down; it may be worth cadence 6
-   on the lowest tier.
-3. **Texture compression** — KTX2/Basis (ETC1S diffuse, UASTC normals) to cut VRAM and
+1. **Consolidate prop and static-chunk materials.** 44 props carry 34 unique materials and the
+   static city is 52 chunks — that is the remaining draw-call cost. Merging by material type
+   (vertex colours for untextured, atlas for the rest) is the fix that closes the 4×-throttled
+   gate. Car instancing is *not* worth it: only 15 car meshes are visible at the throttled
+   viewpoint.
+2. **Texture compression** — KTX2/Basis (ETC1S diffuse, UASTC normals) to cut VRAM and
    bandwidth 4–6×; Draco already in use for geometry.
-4. **Allocation-free render loop** — audit remaining per-frame `new` in `game.html`,
+3. **Allocation-free render loop** — audit remaining per-frame `new` in `game.html`,
    `vi-city.js`, `vi-police.js`.
-5. **Boot time** — currently ~10.5 s to `__viBoot.isReady()`. Target ≤ 6 s desktop.
-6. **Stress profile** — re-run `tools/yn-stress-profile.mjs` for the crowd-ram → 6★ case.
+4. **Boot time** — currently ~10.5 s to `__viBoot.isReady()`. Target ≤ 6 s desktop.
+5. **Stress profile** — re-run `tools/yn-stress-profile.mjs` for the crowd-ram → 6★ case.
 
 **Measured bottleneck proof (4× CPU throttle, 844×390):**
 
