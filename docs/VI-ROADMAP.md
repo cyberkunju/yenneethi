@@ -164,23 +164,29 @@ Baseline when this workstream started: desktop 80.2, mobile 86.3, throttled 14.2
 
 ## 4. TIER 1 — Visual foundation (the AAA gap)
 
-### T1-1 · Lighting and rendering (old P6) — **L**
+### T1-1 · Lighting and rendering (old P6) — **IN PROGRESS**
 **Why:** the frame is lit by one directional light + hemisphere + IBL. There is no time of
 day, no weather, no ambient occlusion, no reflections on wet ground.
 
-**What:**
-1. **Time of day** — sun/moon path, sky model (Hosek-Wilkie or Preetham), HDRI blend across
-   dawn / day / dusk / night. Drive `SUN`, fog colour, exposure and the grade from one clock.
-2. **Weather** — rain with a wet-road shader (darkened albedo, lowered roughness, puddle
-   masks, ripple normals), storm lightning, cloud cover, fog banks.
-3. **Shadows** — cascaded shadow maps (3 cascades) once T0-1 is fixed; contact shadows for
-   cars and characters.
-4. **Post** — SSAO/GTAO, screen-space reflections on wet streets, motion blur at speed,
-   DOF in cutscenes, lens flare, film grain, chromatic aberration. Guard every pass against NaN.
-5. **Lights** — clustered/forward+ or baked light probes so hundreds of street lights and
-   neon signs cost little. **Never add/remove a light at runtime** (8-second freeze).
+**Done:**
+1. ✅ **Time of day** — sky palette moved from hardcoded shader constants to uniforms; one
+   `setTimeOfDay()` call retints sun direction/colour/intensity, hemisphere fill, fog colour
+   and density, sky horizon/mid/zenith, sun glow, cloud base/rim, star amount, cloud coverage
+   and output exposure. Four presets: dawn, day, dusk (default), night.
+   Evidence: `reports/screenshots/tod-01-day.png`, `tod-02-night.png`, `tod-03-dawn.png`.
+2. ✅ **Weather / rain** — one `LineSegments` draw call (2,600 drops, group translated and
+   modulo-wrapped, zero per-drop CPU). Wet roads: albedo ×0.62, roughness 1.0 → 0.22,
+   metalness → 0.35, envMapIntensity → 1.6, fog ×1.55, so the environment map produces the
+   streaked neon reflections. Evidence: `reports/screenshots/weather-01-night-rain.png`.
+3. ✅ Both exposed in the settings menu (13 rows) and persisted.
 
-**Where:** `js/vi-world.js` (composer, sky, grade), `js/vi-perf.js` (shadow cadence).
+**Remaining:**
+4. **Cascaded shadow maps** (3 cascades) so distant buildings cast too.
+5. **SSAO / GTAO** and screen-space reflections on wet streets.
+6. **Motion blur** at speed, **DOF** in cutscenes, lens flare, film grain (grain and CA are
+   already in `OutputShader`).
+7. **Clustered / forward+ lighting** or baked light probes so hundreds of street lights and
+   neon signs cost little. **Never add/remove a light at runtime** (8-second freeze).
 
 **Gate:** day / dusk / night / rain captures for each district; no NaN frames; FPS within
 10 % of the current baseline.
