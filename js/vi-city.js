@@ -179,6 +179,51 @@
   });
   spI.castShadow = true; spI.frustumCulled = neonSp.frustumCulled = false; scene.add(spI, neonSp);
 
+  /* ---------- Rooftop clutter ----------
+   * Every roof was a bare slab, so the skyline read as a row of clean boxes. AC units,
+   * water tanks and antennas are three InstancedMeshes and give the silhouette the ragged
+   * edge that makes a city look inhabited. */
+  {
+    const acUnits = [], tanks = [], antennas = [];
+    towers.forEach(m => {
+      if (!m.geometry || !m.geometry.parameters) return;
+      const { width: w, height: h, depth: d } = m.geometry.parameters;
+      const x = m.position.x, z = m.position.z;
+      const seed = Math.abs((x * 7 + z * 13) | 0);
+      const n = 2 + (seed % 3);
+      for (let k = 0; k < n; k++) {
+        const ox = (((seed + k * 37) % 100) / 100 - 0.5) * 0.7;
+        const oz = (((seed + k * 53) % 100) / 100 - 0.5) * 0.7;
+        acUnits.push([x + ox * (w - 3), h + 0.3, z + oz * (d - 3), 1.6 + (seed + k) % 3 * 0.5]);
+      }
+      if (w > 14 && d > 14) tanks.push([x + w * 0.24, h + 0.3, z - d * 0.24]);
+      if (h > 38) antennas.push([x - w * 0.3, h + 0.3, z + d * 0.3, 4 + (seed % 5)]);
+    });
+    const acMat = new THREE.MeshStandardMaterial({ color: lin(0x9aa0a8), roughness: 0.72, metalness: 0.35 });
+    const tankMat = new THREE.MeshStandardMaterial({ color: lin(0x6b5a48), roughness: 0.88, metalness: 0.05 });
+    const antMat = new THREE.MeshStandardMaterial({ color: lin(0x2a2a30), roughness: 0.5, metalness: 0.7 });
+    const mk = (geo, mat, list, yOff, scaleFn) => {
+      if (!list.length) return null;
+      const im = new THREE.InstancedMesh(geo, mat, list.length);
+      list.forEach((p, i) => {
+        d3.position.set(p[0], p[1] + yOff, p[2]);
+        d3.rotation.set(0, 0, 0);
+        const s = scaleFn ? scaleFn(p, i) : [1, 1, 1];
+        d3.scale.set(s[0], s[1], s[2]);
+        d3.updateMatrix();
+        im.setMatrixAt(i, d3.matrix);
+      });
+      im.instanceMatrix.needsUpdate = true;
+      im.castShadow = true; im.receiveShadow = true;
+      im.frustumCulled = false;
+      scene.add(im);
+      return im;
+    };
+    mk(new THREE.BoxGeometry(1, 1, 1), acMat, acUnits, 0.55, (p) => [p[3], 1.1, p[3] * 0.8]);
+    mk(new THREE.CylinderGeometry(1.1, 1.1, 2.4, 10), tankMat, tanks, 1.2, () => [1, 1, 1]);
+    mk(new THREE.BoxGeometry(0.12, 1, 0.12), antMat, antennas, 0, (p) => [1, p[3], 1]);
+  }
+
   // storefront podiums (pods use the shared column material at 3.8 m)
   const SHOPS = ['VICE PHARMACY', 'LIBERTY PAWN', 'CAFE CUBANO', 'MOJITO BAR', 'NEETHI LAW BOOKS', 'PALM NAILS', 'NEON COAST BANK', '24/7 MART', 'SUNSET TATTOO', 'BURGER BAY', 'OCEAN SURF CO', 'CASA DE CAMBIO'];
   function storefront(names) {
