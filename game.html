@@ -947,7 +947,12 @@ const tex = (c, rx = 1, ry = 1, srgb = true) => {
 const std = o => new THREE.MeshStandardMaterial(o);
 
 /* ---------- Sky & Sunset Lighting ---------- */
-const SUN = new V(0.55, 0.2, -0.8).normalize();
+// Sun elevation raised from 11.6° to ~27°: the tallest merged city chunk is 129 m, so at
+// 11.6° a single tower casts a ~630 m shadow and the entire street level sat in permanent
+// shade — the directional light contributed nothing and the frame read as a flat purple
+// wash lit only by hemisphere + IBL. 27° keeps the golden-hour palette but puts real key
+// light on the streets. See docs/YEN-NEETHI-DEEP-STUDY.md defect D-02.
+const SUN = new V(0.55, 0.5, -0.8).normalize();
 const sky = new THREE.Mesh(
   new THREE.SphereGeometry(1000, 32, 16),
   new THREE.ShaderMaterial({
@@ -5444,7 +5449,7 @@ updAmmoUI();
 frame();
 </script>
 <script src="js/vice-gta.js?v=10a"></script>
-<script src="js/vi-world.js?v=13a"></script>
+<script src="js/vi-world.js?v=14b"></script>
 <script src="js/vi-city.js?v=13a"></script>
 <script src="js/vi-perf.js?v=13a"></script>
 <script src="js/vi-hud.js?v=13a"></script>

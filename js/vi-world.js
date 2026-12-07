@@ -308,8 +308,11 @@
   });
   sky.material.dispose(); sky.material = skyMat;
   if (CAR_ENV) scene.environment = CAR_ENV;
-  scene.traverse(o => { if (o.isHemisphereLight) { o.intensity = 0.42; o.color = lin(0x9aa2d8); o.groundColor = lin(0x2c2a30); } });
-  sun.intensity = 2.3; sun.color = lin(0xffa66a);
+  // Ambient rebalance: the hemisphere was carrying the whole frame because the sun sat at
+  // 11.6° and never reached street level. With the sun at ~27° it can carry the key, so the
+  // fill drops and the image gains directional contrast instead of a uniform purple wash.
+  scene.traverse(o => { if (o.isHemisphereLight) { o.intensity = 0.30; o.color = lin(0x9aa2d8); o.groundColor = lin(0x2c2a30); } });
+  sun.intensity = 2.6; sun.color = lin(0xffa66a);
   const _glC = ren.getContext(), _dbg = _glC && _glC.getExtension && _glC.getExtension('WEBGL_debug_renderer_info');
   const _gName = (_dbg ? _glC.getParameter(_dbg.UNMASKED_RENDERER_WEBGL) : '') || '';
   const _isDiscrete = !('ontouchstart' in window) && /NVIDIA|GeForce|RTX|GTX|Radeon RX|Radeon Pro|Intel Arc|Apple M[1-9]/i.test(_gName);
@@ -384,21 +387,43 @@
   const bark = pbr('palm_bark', 1, 3, true);
   trunk.material = new THREE.MeshStandardMaterial(Object.assign({ roughness: 1, metalness: 0 }, bark));
   // alpha-cut palm fronds
-  const frondTex = new THREE.CanvasTexture(cv(128, 512, (g, W, H) => {
+  // The old texture drew the frond as ~70 thin 2.5-4 px strokes on a transparent canvas.
+  // Under mipmapping those strokes average below alphaTest 0.45 and get discarded, so at any
+  // distance the palms collapsed into sparse black spikes (defect D-09). This draws solid
+  // tapered leaflets instead, so the silhouette survives mip reduction and reads as foliage.
+  const frondTex = new THREE.CanvasTexture(cv(256, 512, (g, W, H) => {
     g.clearRect(0, 0, W, H);
-    g.strokeStyle = '#6b7a3a'; g.lineWidth = 4; g.beginPath(); g.moveTo(W / 2, 0); g.lineTo(W / 2, H); g.stroke();
-    for (let y = 6; y < H - 4; y += 7) {
-      const len = (W / 2 - 4) * Math.sin(Math.PI * (0.15 + 0.85 * y / H)) * R(0.85, 1);
+    const cx = W / 2;
+    // central rachis
+    g.strokeStyle = '#5c6b32'; g.lineWidth = 8; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(cx, 6); g.lineTo(cx, H - 6); g.stroke();
+    // solid tapered leaflets
+    for (let y = 12; y < H - 10; y += 6) {
+      const t = y / H;
+      const len = (W / 2 - 8) * Math.sin(Math.PI * (0.12 + 0.88 * t)) * R(0.9, 1.05);
       for (const s of [-1, 1]) {
-        const gr = g.createLinearGradient(W / 2, y, W / 2 + s * len, y + 18);
-        gr.addColorStop(0, '#3d6a2c'); gr.addColorStop(1, Math.random() < 0.15 ? '#8a8a3a' : '#2f5a26');
-        g.strokeStyle = gr; g.lineWidth = R(2.5, 4);
-        g.beginPath(); g.moveTo(W / 2, y); g.quadraticCurveTo(W / 2 + s * len * 0.6, y + 4, W / 2 + s * len, y + R(12, 22)); g.stroke();
+        const tipY = y + R(14, 26);
+        const gr = g.createLinearGradient(cx, y, cx + s * len, tipY);
+        gr.addColorStop(0, '#4a7a33');
+        gr.addColorStop(0.6, '#3a6a28');
+        gr.addColorStop(1, Math.random() < 0.12 ? '#8f8f42' : '#2c5620');
+        g.fillStyle = gr;
+        g.beginPath();
+        g.moveTo(cx, y - 2.5);
+        g.quadraticCurveTo(cx + s * len * 0.55, y + 2, cx + s * len, tipY);
+        g.quadraticCurveTo(cx + s * len * 0.5, y + 7, cx, y + 2.5);
+        g.closePath();
+        g.fill();
       }
     }
   }));
   frondTex.encoding = THREE.sRGBEncoding; frondTex.anisotropy = aniso;
-  fronds.material = new THREE.MeshStandardMaterial({ map: frondTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.75, metalness: 0, color: lin(0xb8c8a0) });
+  // emissive keeps backlit fronds from collapsing to pure black silhouettes against the sky
+  fronds.material = new THREE.MeshStandardMaterial({
+    map: frondTex, alphaTest: 0.32, side: THREE.DoubleSide,
+    roughness: 0.72, metalness: 0, color: lin(0xa8c088),
+    emissive: lin(0x24361a), emissiveIntensity: 0.85,
+  });
   // On mobile/iGPU, disable castShadow on 3,087 alpha-discard palm fronds (-37K shadow tris every update; palm trunks still cast shadows!)
   if (!_isDiscrete) fronds.castShadow = false;
   // ocean
