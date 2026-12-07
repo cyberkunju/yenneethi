@@ -303,7 +303,16 @@ single visual deficit after shadows.
     ribbons up close. 634 palms instanced in 5 draw calls. The first build was 638 tris and
     pushed the scene from 712k to 1.03M triangles; this version lands at 897k.
     Evidence: `reports/screenshots/palm-after.png`.
-    Still to do: sand footprints.
+    ✅ **Sand footprints** — walking on the beach left no trace. The player now leaves a
+    fading trail: one InstancedBufferGeometry, 220 instances, ONE draw call, fade derived in
+    the shader from a per-instance birth time (zero CPU), 45 s lifetime. The print is two soft
+    ellipses (sole + heel) drawn in the fragment shader, so no texture. Placed from the
+    footstep handler when `S.pos.z > 290` (the beach), alternating left/right.
+    Three things had to be measured rather than guessed, all of which made the first version
+    invisible: the ellipse math produced a 6 cm print; the prints sat at y = 0.02 under a beach
+    surface strip at y = 0.04; and the colour was too close to the lit sand. Found by forcing
+    the shader magenta and lifting the instances to y = 1.0.
+    Evidence: `reports/screenshots/sand-footprints7.png`.
 13. **Interiors** — a handful of enterable shops (convenience store, bar, clothing) and the
     stage backstage.
 
