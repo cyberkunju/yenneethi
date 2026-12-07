@@ -5655,8 +5655,9 @@ function frame() {
          the car is 1.32 m tall, so 1.44 m clears it and still shows the nose below. */
       const fSin = Math.sin(cg.rotation.y), fCos = Math.cos(cg.rotation.y);
       const rSin = Math.cos(cg.rotation.y), rCos = -Math.sin(cg.rotation.y);
-      const hoodFwd = Math.max(0.95, halfL - 1.4);
-      const hoodY = cg.position.y + Math.max(1.44, cd.h + 0.12);
+      const tall = cd.h > 1.9;
+      const hoodFwd = tall ? Math.max(0.95, halfL - 0.7) : 0.95;
+      const hoodY = cg.position.y + (tall ? cd.h + 0.4 : Math.max(1.44, cd.h + 0.12));
       const seatX = cg.position.x + rSin * 0.30 + fSin * hoodFwd;
       const seatZ = cg.position.z + rCos * 0.30 + fCos * hoodFwd;
       cam.position.set(seatX, hoodY, seatZ);
