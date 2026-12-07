@@ -224,8 +224,7 @@ single visual deficit after shadows.
 1. ✅ **Storefront interior depth** — the shopfront emissive was one bright orange gradient
    filling the whole bay, so every shop read as a glowing wall. Rebuilt as mostly-dark glass
    with a ceiling light strip, back-wall shelving with product blocks, human silhouettes,
-   vertical mullions and a transom bar.
-2. ✅ **Storefront canopies + transom trim** — a projecting 0.9 m canopy slab at the top of
+   vertical mullions and a transom bar.2. ✅ **Storefront canopies + transom trim** — a projecting 0.9 m canopy slab at the top of
    every 3.8 m podium and a thin band at 2.6 m, both single InstancedMeshes (2 draw calls
    for the whole city). Gives the shopfront a real edge where it meets the facade.
 3. ✅ **Street furniture** — 196 bollards, 49 trash bins and 49 planters with shrubs, three
@@ -245,6 +244,13 @@ single visual deficit after shadows.
    reading as green paint. Also fixed a draw-call leak: `lawn()` cloned the grass material and
    texture per lawn, so every lawn was its own draw call and GPU texture. Tiling is now baked
    into the UVs against one shared material — beach view 447 → 408 draw calls, 54 → 62 FPS.
+9. ✅ **Stepped building massing** — every generic tower was a single extruded BoxGeometry, so
+   from the air the city read as a bar chart: identical rectangles at different heights with
+   no setbacks and no crown. Each tower is now a shaft plus one or two setbacks (80% footprint
+   per tier) and a thin crown slab, with the tier count scaling by height. All tiers share the
+   facade material so the batcher still merges them — the silhouette cost two extra boxes and
+   ~2.4k triangles for the whole city, with draw calls unchanged (219-242 at street level).
+   Evidence: `reports/screenshots/skyline-stepped.png`.
 
 **Remaining:**
 9. ✅ **Modular building kits** — three authored landmark towers built procedurally in Blender
@@ -285,8 +291,13 @@ single visual deficit after shadows.
     `js/vi-street.js` as InstancedMesh — one per (prop, primitive) pair, so 466 instances
     cost 18 draw calls. Evidence: `reports/screenshots/T1-2-street.png`.
     Still to do: making the signals actually cycle (they are static red right now).
-12. **Nature** — beach sand with footprints, dunes, mangroves, flowering shrubs, proper palm
-    meshes.
+12. **Nature** — ✅ beach dunes (`beach-dune.glb`, 128 tris), ✅ mangroves (`mangrove.glb`,
+    336 tris, nine splayed stilt roots + three canopy blobs), ✅ flowering shrubs
+    (`flower-shrub.glb`, 300 tris, 14 blooms) and ✅ beach grass (`beach-grass.glb`, 132 tris).
+    896 triangles for the set, drawn through `js/vi-nature.js` as InstancedMesh — 350 instances
+    in 10 draw calls. Placement keeps clear of the stage footprint and the causeway ramp.
+    Evidence: `reports/screenshots/T1-2-beach-nature.png`.
+    Still to do: sand footprints, and replacing the procedural palm fronds with authored meshes.
 13. **Interiors** — a handful of enterable shops (convenience store, bar, clothing) and the
     stage backstage.
 
