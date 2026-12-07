@@ -87,6 +87,39 @@ every texture referenced by any material slot, and uploads them with
 `renderer.initTexture()` a few per frame under a 1.2 ms budget. Measured: 187 textures
 queued, 21 of them genuinely new uploads, queue drains and the pass disables itself.
 
+### H-7 · The governor was degrading the game before it started, and could never recover — DONE
+Two defects in the DRS governor (`vi-perf.js` §6), both found by reading `getStats()` on a
+live page rather than by reading the code.
+
+1. **It fired during the loading screen.** The only guard was `warmFrames = 45`, but the
+   loading screen and title menu last far longer than 45 frames and run at whatever rate the
+   asset pipeline allows. Measured on an *unthrottled desktop*: `panicLevel 1` before the
+   player had pressed START — the shadow map was already halved and the cadence already at 4
+   on the first frame of play. The governor now holds off until `__viHud.state.started`.
+2. **The panic path was one-way.** Once it had turned bloom off or halved the shadow map,
+   nothing ever turned them back on — a laptop that came off battery saver, or a machine
+   whose background app finished, stayed permanently degraded even at 120 fps. There is now
+   a `panicLevel` (0–3) and a RECOVERY branch that walks it back down after 300 consecutive
+   frames under 13.5 ms. The 40 ms panic threshold against a 13.5 ms recovery threshold is a
+   wide hysteresis band, so a device near the boundary cannot oscillate (each shadow-map
+   resize costs a frame and each post-mode flip costs a composer rebuild).
+3. `getStats().shadowSize` reported 1024 while the panic path had actually set the render
+   target to 512, because it wrote the target but never `EFF.shadowSize`. Fixed.
+
+**Measured behaviour of the governor at 4× CPU throttle** (CDP `Emulation.setCPUThrottlingRate`,
+1280×720, quiet street corner):
+
+| | FPS | p50 |
+|---|---|---|
+| first 4 s (governor still at `high`) | 13.2 | 72.5 ms |
+| after it settles (`post: direct`, cadence 4, PR 0.85) | **18.3** | **50.5 ms** |
+
+That is +39% from the governor alone, and it lands within **17% of the empty-render ceiling**
+for that throttle level (H-3 measured 22 fps with `renderer.render` replaced by a no-op). In
+other words the governor is already extracting nearly everything that is extractable at 4×
+throttle — the remaining gap is browser + three.js overhead, not our content.
+
+
 ### H-5 · Vehicles drove tail-first, and the bus camera sat inside the bus — DONE
 Four defects, all found by measuring the live scene instead of reading the code.
 
