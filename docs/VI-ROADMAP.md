@@ -355,15 +355,20 @@ foley, no score.
    static. Crossfades as the player moves between districts. Occasional one-shots: gull cries
    on the beach, boat/truck horns at the marina and east bay, birdsong uptown, distant car
    horns downtown. All synthesised from the shared noise buffer — no audio assets.
+2. ✅ **Surface-aware footsteps** — the game fired one generic step for every surface. Now
+   detects sand (past z=290), pavement (`gY > 0.1`), grass (inside a `VI_MAPX` lawn rect) and
+   asphalt, and synthesises a distinct step for each (band-passed noise transient + low thud,
+   per-surface frequency/volume/duration, louder and faster when running). Takes over
+   `SFX.step` once audio is live.
+3. ✅ **Reverb zones** — procedurally generated impulse response on a send bus with a
+   per-district wet level: downtown 0.26 (enclosed street canyon), east bay 0.20, uptown
+   0.12, marina/westside 0.10, beach 0.05 (open).
 
 **Remaining:**
-2. **Foley** — footsteps per surface (asphalt / sand / pavement / grass), clothing rustle,
-   door and vehicle interaction sounds.
-3. **Reverb zones** — convolution or a simple send per district so downtown sounds enclosed
-   and the beach sounds open.
 4. **Radio** — licensed or original music, DJ voice, adverts written for the fiction.
 5. **Dynamic mission score.**
 6. **Master bus** — limiter and loudness target (under −1 dBTP).
+7. **Clothing rustle, door and vehicle interaction foley.**
 
 **Gate:** blind listening review of each district; no clipping; master bus under −1 dBTP.
 
