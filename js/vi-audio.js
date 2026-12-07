@@ -17,9 +17,66 @@
   if (/[?&]vi-off=[^&]*\baudio\b/.test(location.search)) return;
 
   let ctx = null, master = null, started = false;
+  let reverbSend = null, convolver = null;
   const beds = {};          // district key -> { gain, filter, src }
   let currentKey = null;
   let oneShotTimer = 0;
+
+  /* ---------- surface detection for foley ----------
+   * The game fires one generic footstep for every surface. Sand, pavement, grass and
+   * asphalt all sound completely different, and the player crosses between them constantly.
+   */
+  function surfaceAt(x, z) {
+    if (z > 290) return 'sand';
+    try {
+      if (typeof gY === 'function' && gY(x, z) > 0.1) return 'pavement';
+    } catch (e) {}
+    try {
+      const L = window.VI_MAPX && window.VI_MAPX.lawn;
+      if (L) for (let i = 0; i < L.length; i++) {
+        const r = L[i];
+        if (x >= r[0] && x <= r[2] && z >= r[1] && z <= r[3]) return 'grass';
+      }
+    } catch (e) {}
+    return 'asphalt';
+  }
+
+  // per-surface footstep character: [noiseHz, noiseVol, thudHz, thudVol, dur]
+  const STEP = {
+    asphalt:  { nf: 900,  nv: 0.20, tf: 95,  tv: 0.16, d: 0.075 },
+    pavement: { nf: 1500, nv: 0.24, tf: 130, tv: 0.13, d: 0.065 },
+    sand:     { nf: 420,  nv: 0.16, tf: 70,  tv: 0.07, d: 0.11  },
+    grass:    { nf: 620,  nv: 0.13, tf: 85,  tv: 0.06, d: 0.10  },
+  };
+
+  function footstep(surface, running) {
+    if (!started) return;
+    const c = STEP[surface] || STEP.asphalt;
+    const t = ctx.currentTime;
+    const mul = running ? 1.35 : 1.0;
+    try {
+      // noise transient
+      const s = ctx.createBufferSource(); s.buffer = NB; s.loop = true;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass';
+      f.frequency.value = c.nf * (0.85 + Math.random() * 0.3); f.Q.value = 1.1;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(c.nv * mul, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + c.d);
+      s.connect(f); f.connect(g); g.connect(master); if (reverbSend) g.connect(reverbSend);
+      s.start(t, Math.random() * 0.8); s.stop(t + c.d + 0.02);
+      // low thud
+      const o = ctx.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(c.tf, t);
+      o.frequency.exponentialRampToValueAtTime(c.tf * 0.55, t + c.d);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.0001, t);
+      og.gain.exponentialRampToValueAtTime(c.tv * mul, t + 0.008);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + c.d * 1.2);
+      o.connect(og); og.connect(master);
+      o.start(t); o.stop(t + c.d * 1.3);
+    } catch (e) {}
+  }
 
   // district key -> bed character
   const BEDS = {
@@ -50,6 +107,19 @@
       master = ctx.createGain();
       master.gain.value = 0.9;
       master.connect(ctx.destination);
+
+      // Reverb: a procedurally generated impulse response (noise with exponential decay),
+      // fed by a send bus. The wet level per district is set in setDistrict().
+      const irLen = Math.floor(ctx.sampleRate * 1.9);
+      const ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = ir.getChannelData(ch);
+        for (let i = 0; i < irLen; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 2.6);
+      }
+      convolver = ctx.createConvolver(); convolver.buffer = ir;
+      reverbSend = ctx.createGain(); reverbSend.gain.value = 0.18;
+      reverbSend.connect(convolver); convolver.connect(master);
+
       for (const key in BEDS) {
         const cfg = BEDS[key];
         const src = ctx.createBufferSource();
@@ -61,7 +131,7 @@
         const lfo = ctx.createOscillator(); lfo.frequency.value = cfg.lfo;
         const lfoGain = ctx.createGain(); lfoGain.gain.value = cfg.lfoAmt;
         lfo.connect(lfoGain); lfoGain.connect(gain.gain);
-        src.connect(filter); filter.connect(gain); gain.connect(master);
+        src.connect(filter); filter.connect(gain); gain.connect(master); gain.connect(reverbSend);
         src.start(0, Math.random() * 0.9); lfo.start();
         beds[key] = { gain, filter, src, cfg };
       }
@@ -69,6 +139,9 @@
       return true;
     } catch (e) { return false; }
   }
+
+  // reverb wet level per district: downtown is an enclosed street canyon, the beach is open
+  const WET = { beach: 0.05, marina: 0.10, uptown: 0.12, westside: 0.10, eastbay: 0.20, downtown: 0.26 };
 
   function setDistrict(key) {
     if (!started || key === currentKey) return;
@@ -78,6 +151,10 @@
       const target = (k === key) ? beds[k].cfg.vol : 0;
       beds[k].gain.gain.cancelScheduledValues(now);
       beds[k].gain.gain.setTargetAtTime(target, now, 1.4);
+    }
+    if (reverbSend) {
+      reverbSend.gain.cancelScheduledValues(now);
+      reverbSend.gain.setTargetAtTime(WET[key] != null ? WET[key] : 0.15, now, 1.2);
     }
   }
 
@@ -158,5 +235,26 @@
     get district() { return currentKey; },
     setMasterVolume(v) { if (master) master.gain.value = Math.max(0, Math.min(1.5, v)); },
     districtKey,
+    surfaceAt,
+    footstep,
   };
+
+  /* ---------- take over the game's generic footstep ----------
+   * game.html fires SFX.step(running) on every stride with no idea what the player is
+   * standing on. Replace it with the surface-aware version once audio is live. */
+  (function patchFootstep() {
+    const tryPatch = () => {
+      if (!started) { setTimeout(tryPatch, 500); return; }
+      try {
+        if (typeof SFX === 'object' && SFX) {
+          SFX.step = function (running) {
+            let s = 'asphalt';
+            try { if (typeof S !== 'undefined' && S && S.pos) s = surfaceAt(S.pos.x, S.pos.z); } catch (e) {}
+            footstep(s, !!running);
+          };
+        }
+      } catch (e) {}
+    };
+    setTimeout(tryPatch, 800);
+  })();
 })();
