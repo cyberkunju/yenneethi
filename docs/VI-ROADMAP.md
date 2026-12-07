@@ -344,13 +344,26 @@ props, and the character controller — not for the vehicle model, which already
 
 ---
 
-### T3-2 · Audio (old P11) — **L**
-**Why:** only the engine synth and sirens exist. No footsteps, no ambience, no score.
+### T3-2 · Audio (old P11) — **IN PROGRESS**
+**Why:** only the engine synth, sirens and weapon SFX existed. No district ambience, no
+foley, no score.
 
-**What:** licensed or original radio music (no Rockstar tracks), DJ voice, adverts; 3D
-spatial ambience per district (beach waves, port horns, downtown traffic) with reverb zones;
-foley (footsteps per surface, clothing rustle, door/vehicle interactions); dynamic mission
-score.
+**Done:**
+1. ✅ **District ambience** (`js/vi-audio.js`) — six beds (beach surf, marina lapping water,
+   uptown park, westside residential, east bay traffic, downtown city hum), each a looping
+   noise source through its own filter and gain with a slow LFO so it never sounds like
+   static. Crossfades as the player moves between districts. Occasional one-shots: gull cries
+   on the beach, boat/truck horns at the marina and east bay, birdsong uptown, distant car
+   horns downtown. All synthesised from the shared noise buffer — no audio assets.
+
+**Remaining:**
+2. **Foley** — footsteps per surface (asphalt / sand / pavement / grass), clothing rustle,
+   door and vehicle interaction sounds.
+3. **Reverb zones** — convolution or a simple send per district so downtown sounds enclosed
+   and the beach sounds open.
+4. **Radio** — licensed or original music, DJ voice, adverts written for the fiction.
+5. **Dynamic mission score.**
+6. **Master bus** — limiter and loudness target (under −1 dBTP).
 
 **Gate:** blind listening review of each district; no clipping; master bus under −1 dBTP.
 
