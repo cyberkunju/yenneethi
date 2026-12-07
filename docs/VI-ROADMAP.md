@@ -273,7 +273,11 @@ single visual deficit after shadows.
     cyan neon rings) and `ferris-gondola.glb` (144 tris, instanced 16x). The rotor spins about
     Z while each cabin rides the rim unrotated so it hangs level. Evidence:
     `reports/screenshots/T1-2-ferris.png`.
-    Still to build: the big bridge.
+    ✅ **Causeway bridge** — `causeway.glb` (3,636 tris, 6 prims): 14 m wide, 210 m long,
+    deck at 7 m, 11 pier bents, railings, lamp posts, centre dashes, sloped beach ramp and a
+    26 x 18 m turnaround platform. Placed at (-240, 350) with yaw = PI so it runs out to sea,
+    passing 35 m east of the lighthouse. Evidence: `reports/screenshots/T1-2-bridge2.png`.
+    **T1-2 landmarks are now complete.**
 11. **Streets** — ✅ traffic signals (`traffic-signal.glb`, 272 tris, mast arm + 3-lamp head
     + pedestrian signal + street-name blade), ✅ bus stops (`bus-stop.glb`, 244 tris,
     shelter with glass walls, bench and stop sign), ✅ parking meters (`parking-meter.glb`,
@@ -422,12 +426,24 @@ foley, no score.
    0.12, marina/westside 0.10, beach 0.05 (open).
 
 **Remaining:**
-4. **Radio** — licensed or original music, DJ voice, adverts written for the fiction.
+4. ✅ **Radio** — already implemented in `js/vice-gta.js`: five procedural stations
+   (FLASH FM 26, VICE BEACH FM, WAVE 103, PARADISE BEACH RADIO, TRAP CITY 808) plus RADIO OFF,
+   each with its own BPM, chord progression, drum pattern and lead timbre, synthesised live
+   from oscillators and the shared noise buffer — no audio assets. Tuned with Q / `,` / `.` /
+   mouse wheel, with a station banner and track title. Still missing: DJ voice and adverts.
 5. **Dynamic mission score.**
-6. **Master bus** — limiter and loudness target (under −1 dBTP).
+6. ✅ **Master bus** — `installMasterBus()` in `game.html` runs when the AudioContext is
+   created and redefines `ctx.destination` to return the bus input, so all fifteen existing
+   `connect(a.destination)` call sites route through it without being edited. Chain is
+   glue compressor → soft clipper (4x) → hard clamp → analyser. Chrome's
+   `DynamicsCompressorNode` is not a limiter (measured: −21 dB reduction reported while
+   still emitting +5 dBFS), so the ceiling is enforced by two WaveShapers. Measured ceiling
+   −1.31 dBFS under 24/48/96-oscillator overloads; normal material passes untouched.
+   `__viMaster.getPeakDb()` exposes the meter.
 7. **Clothing rustle, door and vehicle interaction foley.**
 
 **Gate:** blind listening review of each district; no clipping; master bus under −1 dBTP.
+→ The clipping half is now measured and met. The blind listening review is still open.
 
 ---
 
