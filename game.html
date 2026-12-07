@@ -3977,6 +3977,84 @@ function addSkid(side, x, z, yaw, tm) {
   _skidOff.needsUpdate = _skidRot.needsUpdate = _skidScl.needsUpdate = _skidBirth.needsUpdate = true;
 }
 
+/* ---------------------------------------------------------------------------
+   SAND FOOTPRINTS
+   Same instanced-decal trick as the skid marks: one InstancedBufferGeometry, one
+   draw call, and the fade is derived in the shader from a per-instance birth time so
+   it costs no CPU. A footprint is drawn as two soft ellipses (sole + heel) in the
+   fragment shader rather than a texture, so there is nothing to load.
+   --------------------------------------------------------------------------- */
+const FOOT_N = 220, FOOT_LIFE = 45.0;
+const footGeo = new THREE.InstancedBufferGeometry();
+{
+  const quad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  footGeo.index = quad.index;
+  footGeo.setAttribute('position', quad.attributes.position);
+  footGeo.setAttribute('uv', quad.attributes.uv);
+  footGeo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(new Float32Array(FOOT_N * 3), 3));
+  footGeo.setAttribute('aRot', new THREE.InstancedBufferAttribute(new Float32Array(FOOT_N), 1));
+  footGeo.setAttribute('aBirth', new THREE.InstancedBufferAttribute(new Float32Array(FOOT_N).fill(-1000), 1));
+  footGeo.instanceCount = FOOT_N;
+}
+const footMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide,
+  uniforms: { uTime: { value: 0 }, uLife: { value: FOOT_LIFE } },
+  vertexShader: `
+    attribute vec3 aOffset;
+    attribute float aRot;
+    attribute float aBirth;
+    uniform float uTime;
+    uniform float uLife;
+    varying vec2 vUv;
+    varying float vAge;
+    void main() {
+      vUv = uv;
+      vAge = clamp((uTime - aBirth) / uLife, 0.0, 1.0);
+      vec3 p = position * vec3(0.24, 1.0, 0.40);
+      float c = cos(aRot), s = sin(aRot);
+      vec3 rp = vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c) + aOffset;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(rp, 1.0);
+    }`,
+  fragmentShader: `
+    varying vec2 vUv;
+    varying float vAge;
+    void main() {
+      if (vAge >= 1.0) discard;
+      vec2 p = vUv - 0.5;
+      /* Sole and heel as two ellipses in UV space. The quad is 0.24 x 0.40 m, so a real
+         footprint (~0.10 wide, ~0.30 long) fills roughly half the width and most of the
+         length. The first version multiplied p by 2.7 and produced a 6 cm print that was
+         invisible at any distance. */
+      float sole = 1.0 - smoothstep(0.78, 1.0, length(vec2(p.x * 4.2, (p.y + 0.07) * 3.1)));
+      float heel = 1.0 - smoothstep(0.72, 1.0, length(vec2(p.x * 5.6, (p.y - 0.31) * 5.4)));
+      float a = max(sole, heel) * (1.0 - vAge) * 0.72;
+      if (a < 0.01) discard;
+      // compacted sand is noticeably darker and warmer than the loose surface; the first
+      // value (0.42,0.36,0.27) was too close to the lit sand and read as nothing
+      gl_FragColor = vec4(0.26, 0.20, 0.14, a);
+    }`,
+});
+const footMesh = new THREE.Mesh(footGeo, footMat);
+footMesh.frustumCulled = false;
+scene.add(footMesh);
+const _footOff = footGeo.getAttribute('aOffset');
+const _footRot = footGeo.getAttribute('aRot');
+const _footBirth = footGeo.getAttribute('aBirth');
+let footI = 0, footSide = 1;
+function addFootprint(x, z, yaw, tm) {
+  const i = footI++ % FOOT_N;
+  footSide = -footSide;
+  // offset the print to the left or right of the walking direction
+  const ox = Math.cos(yaw) * 0.16 * footSide;
+  const oz = -Math.sin(yaw) * 0.16 * footSide;
+  /* The beach has a surface strip at y = 0.04 sitting on the ground plane at y = 0, so a
+     print at y = 0.02 is buried under it. 0.06 clears both. */
+  _footOff.setXYZ(i, x + ox, 0.06, z + oz);
+  _footRot.setX(i, yaw);
+  _footBirth.setX(i, tm);
+  _footOff.needsUpdate = _footRot.needsUpdate = _footBirth.needsUpdate = true;
+}
+
 const sparks = [];
 const sg = new THREE.BoxGeometry(0.042, 0.042, 0.042);
 const smSpark = new THREE.MeshBasicMaterial({ color: 0xffc060 });
@@ -5625,7 +5703,7 @@ function frame() {
     const amp = clamp(mv / 2.2, 0, 1);
     S.ph += mv * dt * (2.55 - runRatio * 0.45);
     const st = Math.floor(S.ph / Math.PI);
-    if (st !== S.st) { S.st = st; if (S.ground && mv > 0.6) { SFX.step(runRatio > 0.45); SFX.rustle(mv); } }
+    if (st !== S.st) { S.st = st; if (S.ground && mv > 0.6) { SFX.step(runRatio > 0.45); SFX.rustle(mv); if (S.pos.z > 290) addFootprint(S.pos.x, S.pos.z, S.face, tm); } }
     S.land = Math.max(0, (S.land || 0) - dt);
 
     pl.position.set(S.pos.x, S.y, S.pos.z);
@@ -5838,6 +5916,7 @@ function frame() {
   wt.offset.x += dt * 0.004;
   wt.offset.y += dt * 0.002;
   skidMat.uniforms.uTime.value = tm;   // drives the skid-mark fade entirely on the GPU
+  footMat.uniforms.uTime.value = tm;   // same trick for the sand footprints
 
   for (const n of npcs) {
     const g = n.g;
