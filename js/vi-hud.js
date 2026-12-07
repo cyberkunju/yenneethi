@@ -354,7 +354,7 @@
       return `<div class="row ${i === paneSel ? 'sel' : ''}" data-i="${i}"><span>${d.n}</span><span class="val"><i>‹</i>${lab}<i>›</i></span></div>`;
     }).join('');
   }
-  const GAME_OPTS = [
+  const GAME_OPTS_STATIC = [
     ['Quick Save (Slot 1)', () => { if (window.__viSave) __viSave.save('slot1'); closeMenu(true); }],
     ['Save Game (Choose Slot)', () => { saveMode = 'save'; pane = 'saves'; paneSel = 0; renderMenu(); }],
     ['Load Game (Choose Slot)', () => { saveMode = 'load'; pane = 'saves'; paneSel = 0; renderMenu(); }],
@@ -364,8 +364,24 @@
     ['Explore Events (3D tour)', () => { location.href = 'game.html?mode=events'; }],
     ['Exit to YEN NEETHI site', () => { location.href = 'index.html'; }]
   ];
+  // The mission list is built fresh each time the menu opens so the ✓ marks and the
+  // "current mission" line stay accurate.
+  function gameOpts() {
+    const out = [];
+    const M = window.__viMissions;
+    if (M) {
+      const cur = M.current;
+      for (const m of M.list()) {
+        const mark = m.done ? '✓' : (cur && cur.id === m.id ? '▶' : '▸');
+        out.push([`${mark} ${m.title}`, () => { M.start(m.id); closeMenu(true); }]);
+      }
+      if (cur) out.push([`✕ Abort "${cur.title}"`, () => { M.abort(); closeMenu(true); }]);
+    }
+    return out.concat(GAME_OPTS_STATIC);
+  }
   function renderGame() {
-    $('.pane[data-p="game"] .vi-set', menu).innerHTML = GAME_OPTS.map((o, i) => `<div class="row ${i === paneSel ? 'sel' : ''}" data-i="${i}"><span>${o[0]}</span><span class="val">›</span></div>`).join('');
+    const opts = gameOpts();
+    $('.pane[data-p="game"] .vi-set', menu).innerHTML = opts.map((o, i) => `<div class="row ${i === paneSel ? 'sel' : ''}" data-i="${i}"><span>${o[0]}</span><span class="val">›</span></div>`).join('');
   }
   function getSaveSlots() {
     const raw = window.__viSave ? __viSave.list() : [];
@@ -456,7 +472,7 @@
     const row = e.target.closest('.row'); if (!row) return;
     const i = +row.dataset.i;
     if (pane === 'settings') { paneSel = i; changeSetting(i, e.target.textContent === '‹' ? -1 : 1); }
-    if (pane === 'game') GAME_OPTS[i][1]();
+    if (pane === 'game') gameOpts()[i][1]();
     if (pane === 'saves') { paneSel = i; triggerSaveRow(i); }
   });
   menu.addEventListener('click', e => { const cd = e.target.closest('.vi-chars .card'); if (cd) { paneSel = +cd.dataset.i; pickChar(paneSel); } });
@@ -692,12 +708,12 @@
         return;
       }
       if (pane === 'settings' || pane === 'game' || pane === 'saves') {
-        const rows = pane === 'settings' ? SET_DEF.length : pane === 'game' ? GAME_OPTS.length : (getSaveSlots().length + (menuMode === 'pause' ? 1 : 0));
+        const rows = pane === 'settings' ? SET_DEF.length : pane === 'game' ? gameOpts().length : (getSaveSlots().length + (menuMode === 'pause' ? 1 : 0));
         if (e.code === 'ArrowDown' || e.code === 'KeyS') { paneSel = (paneSel + 1) % rows; renderMenu(); return; }
         if (e.code === 'ArrowUp' || e.code === 'KeyW') { paneSel = (paneSel + rows - 1) % rows; renderMenu(); return; }
         if (pane === 'settings' && (e.code === 'ArrowLeft' || e.code === 'KeyA')) return changeSetting(paneSel, -1);
         if (pane === 'settings' && (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'Enter')) return changeSetting(paneSel, 1);
-        if (pane === 'game' && e.code === 'Enter') return GAME_OPTS[paneSel][1]();
+        if (pane === 'game' && e.code === 'Enter') return gameOpts()[paneSel][1]();
         if (pane === 'saves' && (e.code === 'Enter' || e.code === 'Space')) return triggerSaveRow(paneSel);
         if (e.code === 'Escape' || e.code === 'Backspace') { pane = null; renderMenu(); }
         return;
