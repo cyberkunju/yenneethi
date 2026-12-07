@@ -682,6 +682,67 @@
   rain.visible = false;
   scene.add(rain);
 
+  /* Ground splashes. The rain streaks alone read as a filter over the screen; what sells
+     "it is raining" is the ground reacting. 160 expanding rings, all animated entirely in
+     the vertex shader from a per-instance phase, so this costs one draw call and ZERO
+     per-frame CPU work — which matters because the throttled profile is CPU bound.
+     The whole field rides with the camera like the rain box does. */
+  const SPLASH_N = 160;
+  const splashGeo = new THREE.InstancedBufferGeometry();
+  {
+    const quad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    splashGeo.index = quad.index;
+    splashGeo.setAttribute('position', quad.attributes.position);
+    splashGeo.setAttribute('uv', quad.attributes.uv);
+    const offs = new Float32Array(SPLASH_N * 2);
+    const phases = new Float32Array(SPLASH_N);
+    for (let i = 0; i < SPLASH_N; i++) {
+      offs[i * 2] = (Math.random() - 0.5) * 64;
+      offs[i * 2 + 1] = (Math.random() - 0.5) * 64;
+      phases[i] = Math.random();
+    }
+    splashGeo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(offs, 2));
+    splashGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1));
+    splashGeo.instanceCount = SPLASH_N;
+  }
+  const splashMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: false,
+    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0 } },
+    vertexShader: `
+      attribute vec2 aOffset;
+      attribute float aPhase;
+      uniform float uTime;
+      varying vec2 vUv;
+      varying float vT;
+      void main() {
+        float t = fract(uTime * 0.85 + aPhase);
+        vT = t;
+        float s = 0.10 + t * 0.60;
+        vec3 p = position * s;
+        p.x += aOffset.x;
+        p.z += aOffset.y;
+        p.y = 0.17;
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: `
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying float vT;
+      void main() {
+        vec2 d = vUv - 0.5;
+        float r = length(d) * 2.0;
+        float ring = smoothstep(0.52, 0.86, r) * (1.0 - smoothstep(0.86, 1.0, r));
+        float a = ring * (1.0 - vT) * uOpacity * 0.55;
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(0.76, 0.83, 0.96, a);
+      }`,
+  });
+  const splash = new THREE.Mesh(splashGeo, splashMat);
+  splash.frustumCulled = false;
+  splash.visible = false;
+  scene.add(splash);
+
   // remember the dry look so rain can be toggled losslessly (roadMat is declared further
   // down this file, so the snapshot is taken lazily on the first setRain call)
   let dryRoad = null;
@@ -691,7 +752,9 @@
   function setRain(on) {
     raining = !!on;
     rain.visible = raining;
+    splash.visible = raining;
     rainMat.uniforms.uOpacity.value = raining ? 0.55 : 0.0;
+    splashMat.uniforms.uOpacity.value = raining ? 1.0 : 0.0;
     if (!dryRoad && roadMat) {
       dryRoad = { color: roadMat.color.clone(), rough: roadMat.roughness, metal: roadMat.metalness, env: roadMat.envMapIntensity };
     }
@@ -717,6 +780,8 @@
   function tickWeather(dt, tm) {
     if (!raining) return;
     rain.position.set(cam.position.x, -((tm * 26) % 42), cam.position.z);
+    splash.position.set(cam.position.x, 0, cam.position.z);
+    splashMat.uniforms.uTime.value = tm;
   }
   const _glC = ren.getContext(), _dbg = _glC && _glC.getExtension && _glC.getExtension('WEBGL_debug_renderer_info');
   const _gName = (_dbg ? _glC.getParameter(_dbg.UNMASKED_RENDERER_WEBGL) : '') || '';
