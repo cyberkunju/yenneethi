@@ -447,7 +447,16 @@ anything else.
 7. **Story arc** for Jason and Lucia tied to the YEN NEETHI event programme.
 8. **Economy** — shops, clothing, car customisation, property, phone apps.
 9. **Mission select UI** in the pause menu.
-10. **More missions** — the framework ships four; a real story needs 10–15.
+10. **More missions** — ✅ ten now ship (was four). The six added route the player through the
+    T1-2 world art so it gets visited rather than only seen from the street: `boardwalk`
+    (Ferris wheel → marina), `causeway` (causeway ramp → stage), `portheist` (carjack →
+    deliver to the Port of Vice), `sweep` (kill 3 officers → stage), `longhaul` (Westside →
+    East Bay) and `standoff` (survive 40 s → stage). All use the existing step types, so no
+    framework changes were needed. Verified end to end by driving the API: starting
+    `boardwalk` put the HUD on "Reach the Ferris wheel · 1/2", teleporting to (-85, 300)
+    advanced it to "Reach the marina · 2/2", teleporting to (150, 350) completed it.
+    Evidence: `reports/screenshots/missions-hud.png`.
+    Still to do: a connecting story arc, and cutscenes.
 
 **Gate:** three complete missions playable start to finish with save/load.
 
