@@ -263,8 +263,19 @@ single visual deficit after shadows.
    Evidence: `reports/screenshots/T1-2-{artdeco,glass3,midrise3,skyline}.png`.
    Still to build from the same pipeline: Mediterranean houses (Palm Grove), warehouses (Port),
    trim sheets, window parallax / interior mapping.
-10. **Landmarks** — YEN NEETHI stage, Ferris wheel, bridge, marina with yachts, lighthouse.
-11. **Streets** — working traffic signals, bus stops, parking meters, newspaper boxes.
+10. **Landmarks** — ✅ lighthouse (`lighthouse.glb`, 1,360 tris, striped 28 m tower with
+    glazed lantern room, gallery railing, keeper's cottage, placed at (-205, 425) in the
+    water) and ✅ marina (`marina.glb`, 1,380 tris, 74 m pontoon with 26 piles and six
+    moored yachts at (150, 392)). Both hand-placed via the `FIXED` array in
+    `js/vi-buildings.js`. Evidence: `reports/screenshots/T1-2-{lighthouse,marina2,shoreline}.png`.
+    Still to build: Ferris wheel, the big bridge.
+11. **Streets** — ✅ traffic signals (`traffic-signal.glb`, 272 tris, mast arm + 3-lamp head
+    + pedestrian signal + street-name blade), ✅ bus stops (`bus-stop.glb`, 244 tris,
+    shelter with glass walls, bench and stop sign), ✅ parking meters (`parking-meter.glb`,
+    104 tris) and ✅ newspaper boxes (`news-box.glb`, 60 tris). All drawn through
+    `js/vi-street.js` as InstancedMesh — one per (prop, primitive) pair, so 466 instances
+    cost 18 draw calls. Evidence: `reports/screenshots/T1-2-street.png`.
+    Still to do: making the signals actually cycle (they are static red right now).
 12. **Nature** — beach sand with footprints, dunes, mangroves, flowering shrubs, proper palm
     meshes.
 13. **Interiors** — a handful of enterable shops (convenience store, bar, clothing) and the

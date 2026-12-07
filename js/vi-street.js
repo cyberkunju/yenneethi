@@ -103,6 +103,8 @@
 
   /* ---- instancing ------------------------------------------------------ */
   var dummy = new THREE.Object3D();
+  /* lamps[group][colour] -> the cloned material for that phase group. */
+  var lamps = [{}, {}];
 
   function tune(m, name) {
     if (!m) return;
@@ -121,34 +123,54 @@
     gltf.scene.traverse(function (o) { if (o.isMesh) meshes.push(o); });
     if (!meshes.length) return;
 
+    /* Traffic signals are split into two phase groups so the intersection actually
+       cycles instead of every light in the city changing together. Only the three
+       lamp primitives need splitting; the mast, head and name blade are shared. */
+    var isSignal = (kind === 'signal');
+    var groups = isSignal ? [list.filter(function (_, i) { return i % 2 === 0; }),
+                             list.filter(function (_, i) { return i % 2 === 1; })] : [list];
+
     for (var mi = 0; mi < meshes.length; mi++) {
       var src = meshes[mi];
-      var geo = src.geometry.clone();
-      var mat = src.material.clone();
-      tune(mat, src.name || mat.name || '');
-      var im = new THREE.InstancedMesh(geo, mat, list.length);
-      im.castShadow = true;
-      im.receiveShadow = true;
-      im.frustumCulled = false;      // instances span the whole map; per-instance culling is not available
-      im.userData.kind = 'prop';
-      im.userData.__noMerge = true;  // keep the static batcher away from instanced geometry
-      im.name = 'viStreet_' + kind + '_' + mi;
+      var name = src.name || (src.material && src.material.name) || '';
+      var isLamp = isSignal && /Red|Amber|Green/.test(name);
+      var passes = isLamp ? groups : [list];
 
-      for (var n = 0; n < list.length; n++) {
-        var p = list[n];
-        dummy.position.set(p.x, SIDEWALK_Y, p.z);
-        dummy.rotation.set(0, p.yaw, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        im.setMatrixAt(n, dummy.matrix);
+      for (var gi = 0; gi < passes.length; gi++) {
+        var set = passes[gi];
+        if (!set.length) continue;
+        var geo = src.geometry.clone();
+        var mat = src.material.clone();
+        tune(mat, name);
+        var im = new THREE.InstancedMesh(geo, mat, set.length);
+        im.castShadow = true;
+        im.receiveShadow = true;
+        im.frustumCulled = false;      // instances span the whole map; per-instance culling is not available
+        im.userData.kind = 'prop';
+        im.userData.__noMerge = true;  // keep the static batcher away from instanced geometry
+        im.name = 'viStreet_' + kind + '_' + mi + (isLamp ? '_g' + gi : '');
+
+        for (var n = 0; n < set.length; n++) {
+          var p = set[n];
+          dummy.position.set(p.x, SIDEWALK_Y, p.z);
+          dummy.rotation.set(0, p.yaw, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          im.setMatrixAt(n, dummy.matrix);
+        }
+        im.instanceMatrix.needsUpdate = true;
+        scene.add(im);
+
+        if (isLamp) {
+          var slot = /Red/.test(name) ? 'red' : /Amber/.test(name) ? 'amber' : 'green';
+          lamps[gi][slot] = mat;
+        }
+
+        stats.drawCalls++;
+        var g = src.geometry;
+        var t = g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0);
+        stats.tris += t * set.length;
       }
-      im.instanceMatrix.needsUpdate = true;
-      scene.add(im);
-
-      stats.drawCalls++;
-      var g = src.geometry;
-      var t = g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0);
-      stats.tris += t * list.length;
     }
     stats.props++;
     stats.instances += list.length;
@@ -172,8 +194,30 @@
     );
   });
 
+  /* ---- traffic light cycle ---------------------------------------------
+     Two phase groups running half a cycle apart. 12 s cycle: 5 s green,
+     1.5 s amber, 5.5 s red. Only the emissive intensity of the three lamp
+     materials changes, so this costs nothing per frame beyond three float
+     writes — no geometry, no draw-call churn. */
+  var CYCLE = 12.0, GREEN_T = 5.0, AMBER_T = 1.5;
+  var ON = { red: 3.4, amber: 3.2, green: 3.4 }, OFF = 0.05;
+  var prevTick = window.__viceTick;
+  window.__viceTick = function (dt, tm) {
+    if (prevTick) { try { prevTick(dt, tm); } catch (e) { console.warn(e); } }
+    if (!lamps[0].red) return;
+    for (var g = 0; g < 2; g++) {
+      var t = (tm + g * CYCLE * 0.5) % CYCLE;
+      var state = t < GREEN_T ? 'green' : t < GREEN_T + AMBER_T ? 'amber' : 'red';
+      var L = lamps[g];
+      if (L.red) L.red.emissiveIntensity = state === 'red' ? ON.red : OFF;
+      if (L.amber) L.amber.emissiveIntensity = state === 'amber' ? ON.amber : OFF;
+      if (L.green) L.green.emissiveIntensity = state === 'green' ? ON.green : OFF;
+    }
+  };
+
   window.__viStreet = {
     getStats: function () { return stats; },
-    placements: placements
+    placements: placements,
+    lamps: lamps
   };
 })();
