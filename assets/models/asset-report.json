@@ -1,22 +1,42 @@
 {
   "tool": "optimize-asset",
-  "input": "D:\\dshcreative\\assets\\raw\\beach-grass.glb",
-  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\beach-grass.glb",
+  "input": "D:\\dshcreative\\assets\\raw\\palm.glb",
+  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\palm.glb",
   "mode": "webp",
-  "startedAt": "2026-12-07T17:23:45.746Z",
+  "startedAt": "2026-12-07T17:33:16.229Z",
   "before": {
-    "file": "D:\\dshcreative\\assets\\raw\\beach-grass.glb",
-    "bytes": 8248,
-    "mb": 0.01,
-    "triangles": 132,
-    "vertices": 264,
-    "drawCalls": 1,
-    "meshes": 1,
-    "nodes": 1,
+    "file": "D:\\dshcreative\\assets\\raw\\palm.glb",
+    "bytes": 22344,
+    "mb": 0.02,
+    "triangles": 332,
+    "vertices": 660,
+    "drawCalls": 5,
+    "meshes": 5,
+    "nodes": 5,
     "scenes": 1,
     "materials": [
       {
-        "name": "NV_Grass",
+        "name": "PM_Frond",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "PM_Frond2",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "PM_Nut",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "PM_Trunk",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "PM_Trunk2",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       }
@@ -27,18 +47,38 @@
     "extensionsUsed": []
   },
   "after": {
-    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\beach-grass.glb",
-    "bytes": 1972,
-    "mb": 0,
-    "triangles": 132,
-    "vertices": 264,
-    "drawCalls": 1,
-    "meshes": 1,
-    "nodes": 1,
+    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\palm.glb",
+    "bytes": 7324,
+    "mb": 0.01,
+    "triangles": 312,
+    "vertices": 640,
+    "drawCalls": 5,
+    "meshes": 5,
+    "nodes": 5,
     "scenes": 1,
     "materials": [
       {
-        "name": "NV_Grass",
+        "name": "PM_Frond",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "PM_Frond2",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "PM_Nut",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "PM_Trunk",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "PM_Trunk2",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       }
@@ -50,7 +90,7 @@
       "KHR_draco_mesh_compression"
     ]
   },
-  "cliOutput": "❯ dedup\r\n✔ dedup                3ms\r\n❯ instance\r\n✔ instance             1ms\r\n❯ flatten\r\n✔ flatten              1ms\r\n❯ join\r\n✔ join                 3ms\r\n❯ weld\r\n✔ weld                 2ms\r\n❯ simplify\r\n✔ simplify             2ms\r\n❯ resample\r\n✔ resample             1ms\r\n❯ prune\r\n✔ prune                1ms\r\n❯ sparse\r\n✔ sparse               1ms\r\n❯ textureCompress\r\n✔ textureCompress      0ms\r\n❯ draco\r\n✔ draco                1ms\r\n\ninfo: beach-grass.glb (8.25 KB) → beach-grass.glb (1.97 KB)",
+  "cliOutput": "❯ dedup\r\n✔ dedup                4ms\r\n❯ instance\r\n✔ instance             2ms\r\n❯ flatten\r\n✔ flatten              1ms\r\n❯ join\r\n✔ join                 4ms\r\n❯ weld\r\n✔ weld                 6ms\r\n❯ simplify\r\n✔ simplify             5ms\r\n❯ resample\r\n✔ resample             1ms\r\n❯ prune\r\n✔ prune                2ms\r\n❯ sparse\r\n✔ sparse               1ms\r\n❯ textureCompress\r\n✔ textureCompress      0ms\r\n❯ draco\r\n✔ draco                4ms\r\n\ninfo: palm.glb (22.34 KB) → palm.glb (7.32 KB)",
   "gates": {
     "fileSize": true,
     "textures": true,
@@ -58,6 +98,6 @@
     "drawCalls": true
   },
   "pass": true,
-  "savedPct": 76.1,
+  "savedPct": 67.2,
   "gateIssues": []
 }

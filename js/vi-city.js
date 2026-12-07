@@ -643,17 +643,12 @@
   MAPX.labels.push(['YEN NEETHI STAGE', 0, 318]);
 
   /* ---------- 8. Shared props for new districts ---------- */
-  // extra palms (reuse the world's palm geometry + materials)
-  const pTrunk = new THREE.InstancedMesh(trunk.geometry, trunk.material, palmsExtra.length);
-  const pFr = new THREE.InstancedMesh(fronds.geometry, fronds.material, palmsExtra.length * 9);
-  d3.rotation.order = 'YXZ';
-  palmsExtra.forEach((q, n) => {
-    const h = rnd(6, 10), s = h / 7;
-    d3.rotation.set(rnd(-0.06, 0.06), 0, rnd(-0.06, 0.06)); d3.scale.set(1, s, 1); d3.position.set(q[0], h / 2, q[1]); d3.updateMatrix(); pTrunk.setMatrixAt(n, d3.matrix);
-    for (let f = 0; f < 9; f++) { d3.position.set(q[0], h, q[1]); d3.rotation.set(rnd(-0.7, -0.1), (f / 9) * 6.283 + rnd(-0.2, 0.2), 0); d3.scale.set(1.2, 1, rnd(0.9, 1.3)); d3.updateMatrix(); pFr.setMatrixAt(n * 9 + f, d3.matrix); }
-  });
-  d3.rotation.order = 'XYZ'; d3.rotation.set(0, 0, 0); d3.scale.set(1, 1, 1);
-  pTrunk.castShadow = true; pTrunk.frustumCulled = pFr.frustumCulled = false; scene.add(pTrunk, pFr);
+  /* Extra palms for the newer districts. These used to clone the world's procedural
+     palm geometry; palms are now authored meshes instanced by js/vi-nature.js, so this
+     just hands over the positions and lets that module draw them. */
+  window.__viPalmExtra = palmsExtra;
+  window.__viPalmExtraH = palmsExtra.map(() => rnd(6, 10));
+  window.__viPalmExtraYaw = palmsExtra.map(() => rnd(0, Math.PI * 2));
   // curbs around lawns
   const curbI = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.16, 0.35), curbMat, curbs.length);
   curbs.forEach(([x0, z0, x1, z1], i) => { const L = Math.hypot(x1 - x0, z1 - z0); d3.position.set((x0 + x1) / 2, 0.08, (z0 + z1) / 2); d3.rotation.set(0, Math.atan2(x1 - x0, z1 - z0) + Math.PI / 2, 0); d3.scale.set(L, 1, 1); d3.updateMatrix(); curbI.setMatrixAt(i, d3.matrix); });

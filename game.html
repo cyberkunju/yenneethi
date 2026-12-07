@@ -1692,32 +1692,21 @@ lampPts.forEach((q, n) => {
 });
 scene.add(poles, heads);
 
-const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.28, 7, 8), std({ color: 0x6b4a32, roughness: 1 }), palmPts.length);
+/* Palms are now authored meshes (assets/models/palm.glb, 638 tris: tapered trunk with
+   ring bulges, crown shaft, four coconuts, eleven fronds at varied elevations each
+   carrying ten leaflet pairs). The procedural trunk + nine bent-plane fronds that used
+   to live here rendered as flat blades up close. Only the placement list is kept and
+   handed to js/vi-nature.js, which instances the real mesh.
+
+   `trunk` and `fronds` are still created because vi-world.js assigns the palm-bark PBR
+   material and the alpha-cut frond texture to them, and vi-city.js used to clone their
+   geometry for the extra-district palms. They are never added to the scene. */
+const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.28, 7, 8), std({ color: 0x6b4a32, roughness: 1 }), 0);
 const fg = new THREE.PlaneGeometry(1, 3.4, 1, 6).rotateX(Math.PI / 2);
-fg.translate(0, 0, 1.7);
-const fp = fg.attributes.position;
-for (let i = 0; i < fp.count; i++) {
-  const z = fp.getZ(i), x = fp.getX(i);
-  fp.setY(i, -z * z * 0.13 + Math.abs(x) * -0.3);
-  fp.setX(i, x * (1.2 - z / 4));
-}
-fg.computeVertexNormals();
-const fronds = new THREE.InstancedMesh(fg, std({ color: 0x2d7a3a, roughness: 0.7, side: THREE.DoubleSide }), palmPts.length * 9);
-trunk.castShadow = fronds.castShadow = true;
-dm.rotation.order = 'YXZ';
-palmPts.forEach((q, n) => {
-  const h = R(6, 9), s = h / 7;
-  dm.rotation.set(0, 0, 0); dm.scale.set(1, s, 1); dm.position.set(q[0], h / 2 + 0.15, q[1]); dm.updateMatrix(); trunk.setMatrixAt(n, dm.matrix);
-  for (let f = 0; f < 9; f++) {
-    dm.position.set(q[0], h + 0.1, q[1]);
-    dm.rotation.set(R(-0.7, -0.1), (f / 9) * 6.283 + R(-0.2, 0.2), 0);
-    dm.scale.set(1.2, 1, R(0.9, 1.3));
-    dm.updateMatrix();
-    fronds.setMatrixAt(n * 9 + f, dm.matrix);
-  }
-});
-dm.rotation.set(0, 0, 0); dm.scale.set(1, 1, 1);
-scene.add(trunk, fronds);
+const fronds = new THREE.InstancedMesh(fg, std({ color: 0x2d7a3a, roughness: 0.7, side: THREE.DoubleSide }), 0);
+window.__viPalmPts = palmPts;
+window.__viPalmH = palmPts.map(() => R(6.5, 9.5));
+window.__viPalmYaw = palmPts.map(() => R(0, Math.PI * 2));
 
 /* ============================================================================
    SCULPTED AERODYNAMIC SPORTS CARS (CURVED BODYWORK, FLARED ARCHES & ALLOY RIMS)
@@ -5748,10 +5737,10 @@ frame();
 </script>
 <script src="js/vice-gta.js?v=10a"></script>
 <script src="js/vi-world.js?v=20a"></script>
-<script src="js/vi-city.js?v=19c"></script>
+<script src="js/vi-city.js?v=20a"></script>
 <script src="js/vi-buildings.js?v=26"></script>
 <script src="js/vi-street.js?v=1b"></script>
-<script src="js/vi-nature.js?v=1a"></script>
+<script src="js/vi-nature.js?v=1d"></script>
 <script src="js/vi-perf.js?v=21b"></script>
 <script src="js/vi-hud.js?v=21a"></script>
 <script src="js/vi-drive.js?v=11a"></script>

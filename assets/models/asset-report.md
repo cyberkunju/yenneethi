@@ -1,11 +1,11 @@
-# Asset report — D:\dshcreative\yen-neethi-26\assets\models\beach-grass.glb
+# Asset report — D:\dshcreative\yen-neethi-26\assets\models\palm.glb
 
 - **Verdict:** PASS
 - **Mode:** webp
-- **Size:** 0.01 MB -> 0 MB (76.1% saved)
-- **Triangles:** 132
-- **Draw calls (primitives):** 1
-- **Materials:** 1
+- **Size:** 0.02 MB -> 0.01 MB (67.2% saved)
+- **Triangles:** 312
+- **Draw calls (primitives):** 5
+- **Materials:** 5
 - **Textures:** none
 - **Animations:** none
 - **Extensions:** KHR_draco_mesh_compression

@@ -27,7 +27,8 @@
     dune:   { url: BASE + 'beach-dune.glb' + V },
     mangrove: { url: BASE + 'mangrove.glb' + V },
     shrub:  { url: BASE + 'flower-shrub.glb' + V },
-    grass:  { url: BASE + 'beach-grass.glb' + V }
+    grass:  { url: BASE + 'beach-grass.glb' + V },
+    palm:   { url: BASE + 'palm.glb' + V }
   };
 
   if (typeof THREE === 'undefined' || !THREE.GLTFLoader) {
@@ -54,7 +55,7 @@
   function onStage(x, z) { return Math.abs(x) < 34 && z > 270 && z < 345; }
   function onCauseway(x) { return Math.abs(x + 240) < 16; }
 
-  var placements = { dune: [], mangrove: [], shrub: [], grass: [] };
+  var placements = { dune: [], mangrove: [], shrub: [], grass: [], palm: [] };
 
   // dunes: a loose line along the upper beach
   for (var i = 0; i < 46; i++) {
@@ -88,11 +89,46 @@
     placements.grass.push({ x: gx, z: gz, yaw: rng() * Math.PI * 2, s: 0.8 + rng() * 1.1 });
   }
 
+  /* Palms come from game.html's own placement list (window.__viPalmPts), which is
+     built from the city block grid. The authored mesh is 9.7 m tall at scale 1, so
+     each instance is scaled to the height game.html picked for it. */
+  var palmPts = window.__viPalmPts || [];
+  var palmH = window.__viPalmH || [];
+  var palmYaw = window.__viPalmYaw || [];
+  var PALM_NATIVE_H = 9.7;
+  for (var p = 0; p < palmPts.length; p++) {
+    var h = palmH[p] || 8.0;
+    placements.palm.push({
+      x: palmPts[p][0],
+      z: palmPts[p][1],
+      yaw: palmYaw[p] || 0,
+      s: h / PALM_NATIVE_H,
+      y: 0.15
+    });
+  }
+  /* vi-city.js contributes a second list for the newer districts. */
+  var extraPts = window.__viPalmExtra || [];
+  var extraH = window.__viPalmExtraH || [];
+  var extraYaw = window.__viPalmExtraYaw || [];
+  for (var e = 0; e < extraPts.length; e++) {
+    var eh = extraH[e] || 8.0;
+    placements.palm.push({
+      x: extraPts[e][0],
+      z: extraPts[e][1],
+      yaw: extraYaw[e] || 0,
+      s: eh / PALM_NATIVE_H,
+      y: 0
+    });
+  }
+
   var dummy = new THREE.Object3D();
 
   function tune(m, name) {
     if (!m) return;
     if (/Sand/.test(name))       { m.emissive.setHex(0x241f18); m.emissiveIntensity = 0.55; m.envMapIntensity = 2.4; }
+    else if (/Trunk/.test(name)) { m.emissive.setHex(0x1a140e); m.emissiveIntensity = 0.6; m.envMapIntensity = 2.2; }
+    else if (/Frond/.test(name)) { m.emissive.setHex(0x0e1a0c); m.emissiveIntensity = 0.7; m.envMapIntensity = 2.2; }
+    else if (/Nut/.test(name))   { m.emissive.setHex(0x1a1408); m.emissiveIntensity = 0.6; m.envMapIntensity = 2.0; }
     else if (/Leaf/.test(name))  { m.emissive.setHex(0x0e1a0c); m.emissiveIntensity = 0.6; m.envMapIntensity = 2.2; }
     else if (/Flower/.test(name)){ m.emissive.setHex(0x3a1020); m.emissiveIntensity = 1.1; m.envMapIntensity = 1.8; }
     else if (/Grass/.test(name)) { m.emissive.setHex(0x121a0a); m.emissiveIntensity = 0.6; m.envMapIntensity = 2.0; }
@@ -120,7 +156,7 @@
 
       for (var n = 0; n < list.length; n++) {
         var p = list[n];
-        dummy.position.set(p.x, SAND_Y, p.z);
+        dummy.position.set(p.x, (p.y !== undefined ? p.y : SAND_Y), p.z);
         dummy.rotation.set(0, p.yaw, 0);
         dummy.scale.set(p.s, p.s, p.s);
         dummy.updateMatrix();
