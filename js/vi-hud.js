@@ -536,7 +536,7 @@
   }
   function blipList() {
     const L = [];
-    if (layerOn.mission && mission) L.push({ x: mission.target.x, z: mission.target.z, t: 'mission', n: mission.target.name, s: mission.title });
+    if (layerOn.mission && mission && mission.target) L.push({ x: mission.target.x, z: mission.target.z, t: 'mission', n: mission.target.name, s: mission.title });
     if (layerOn.vehicles && heroCar && S.inCar !== heroCar) L.push({ x: heroCar.g.position.x, z: heroCar.g.position.z, t: 'car', n: 'Your Ferrari 599', s: 'Rosso Corsa' });
     if (layerOn.events && typeof eventGates !== 'undefined') eventGates.forEach(g => L.push({ x: g.x, z: g.z, t: 'event', n: g.event.n, s: g.event.t || 'YEN NEETHI event' }));
     if (layerOn.towers && typeof bldRects !== 'undefined') bldRects.forEach(r => { if (r[4]) L.push({ x: (r[0] + r[1]) / 2, z: (r[2] + r[3]) / 2, t: 'tower', n: 'Skyline Tower', s: 'Enterable · stairs to rooftop terrace' }); });
@@ -856,6 +856,15 @@
   window.__viHud = {
     say, banner, objective, openMap, closeMap, openMenu, setWeapon,
     setWaypoint: (x, z) => { waypoint = { x, z }; gpsT = 0; },
+    // The HUD owns the objective line: it recomputes the GPS route and distance every frame
+    // from `mission` + `gps`. The mission framework drives it through this instead of calling
+    // objective() directly, which the HUD would immediately overwrite.
+    setMission: (m) => {
+      if (!m) { mission = null; gps = null; objEl.classList.remove('show'); objPersist = false; return; }
+      mission = { title: m.title, desc: m.desc, reward: m.reward || 0, target: m.target || null, start: performance.now() };
+      gpsT = 0;
+    },
+    getMission: () => (mission ? { title: mission.title, desc: mission.desc, reward: mission.reward } : null),
     getProgress: () => ({ found: [...found] }),
     setProgress: p => { found.clear(); (p && p.found || []).forEach(x => found.add(x)); },
     get state() { return { started, menuOpen, mapOpen, mission: mission && mission.title, gps: gps && { len: gps.len, turn: gps.turn } }; }
