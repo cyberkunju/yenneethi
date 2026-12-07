@@ -1,47 +1,22 @@
 {
   "tool": "optimize-asset",
-  "input": "D:\\dshcreative\\assets\\raw\\causeway.glb",
-  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\causeway.glb",
+  "input": "D:\\dshcreative\\assets\\raw\\beach-grass.glb",
+  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\beach-grass.glb",
   "mode": "webp",
-  "startedAt": "2026-12-07T16:50:12.182Z",
+  "startedAt": "2026-12-07T17:23:45.746Z",
   "before": {
-    "file": "D:\\dshcreative\\assets\\raw\\causeway.glb",
-    "bytes": 194368,
-    "mb": 0.19,
-    "triangles": 3636,
-    "vertices": 6960,
-    "drawCalls": 6,
-    "meshes": 6,
-    "nodes": 6,
+    "file": "D:\\dshcreative\\assets\\raw\\beach-grass.glb",
+    "bytes": 8248,
+    "mb": 0.01,
+    "triangles": 132,
+    "vertices": 264,
+    "drawCalls": 1,
+    "meshes": 1,
+    "nodes": 1,
     "scenes": 1,
     "materials": [
       {
-        "name": "BR_Conc",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "BR_Deck",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "BR_Lamp",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "BR_Mark",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "BR_Pile",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "BR_Steel",
+        "name": "NV_Grass",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       }
@@ -49,48 +24,21 @@
     "textures": [],
     "animations": [],
     "skins": 0,
-    "extensionsUsed": [
-      "KHR_materials_emissive_strength"
-    ]
+    "extensionsUsed": []
   },
   "after": {
-    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\causeway.glb",
-    "bytes": 12712,
-    "mb": 0.01,
-    "triangles": 3636,
-    "vertices": 6960,
-    "drawCalls": 6,
-    "meshes": 6,
-    "nodes": 6,
+    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\beach-grass.glb",
+    "bytes": 1972,
+    "mb": 0,
+    "triangles": 132,
+    "vertices": 264,
+    "drawCalls": 1,
+    "meshes": 1,
+    "nodes": 1,
     "scenes": 1,
     "materials": [
       {
-        "name": "BR_Conc",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "BR_Deck",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "BR_Lamp",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "BR_Mark",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "BR_Pile",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "BR_Steel",
+        "name": "NV_Grass",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       }
@@ -99,11 +47,10 @@
     "animations": [],
     "skins": 0,
     "extensionsUsed": [
-      "KHR_draco_mesh_compression",
-      "KHR_materials_emissive_strength"
+      "KHR_draco_mesh_compression"
     ]
   },
-  "cliOutput": "❯ dedup\r\n✔ dedup                4ms\r\n❯ instance\r\n✔ instance             1ms\r\n❯ flatten\r\n✔ flatten              1ms\r\n❯ join\r\n✔ join                 10ms\r\n❯ weld\r\n✔ weld                 13ms\r\n❯ simplify\r\n✔ simplify             12ms\r\n❯ resample\r\n✔ resample             34ms\r\n❯ prune\r\n✔ prune                1ms\r\n❯ sparse\r\n✔ sparse               5ms\r\n❯ textureCompress\r\n✔ textureCompress      0ms\r\n❯ draco\r\n✔ draco                8ms\r\n\ninfo: causeway.glb (194.37 KB) → causeway.glb (12.71 KB)",
+  "cliOutput": "❯ dedup\r\n✔ dedup                3ms\r\n❯ instance\r\n✔ instance             1ms\r\n❯ flatten\r\n✔ flatten              1ms\r\n❯ join\r\n✔ join                 3ms\r\n❯ weld\r\n✔ weld                 2ms\r\n❯ simplify\r\n✔ simplify             2ms\r\n❯ resample\r\n✔ resample             1ms\r\n❯ prune\r\n✔ prune                1ms\r\n❯ sparse\r\n✔ sparse               1ms\r\n❯ textureCompress\r\n✔ textureCompress      0ms\r\n❯ draco\r\n✔ draco                1ms\r\n\ninfo: beach-grass.glb (8.25 KB) → beach-grass.glb (1.97 KB)",
   "gates": {
     "fileSize": true,
     "textures": true,
@@ -111,6 +58,6 @@
     "drawCalls": true
   },
   "pass": true,
-  "savedPct": 93.5,
+  "savedPct": 76.1,
   "gateIssues": []
 }

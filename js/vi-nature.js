@@ -1,0 +1,160 @@
+/* ============================================================================
+   VI NATURE · T1-2 beach vegetation
+   ----------------------------------------------------------------------------
+   The beach was a flat sand plane with a hard sea seam. These four authored props
+   give it dunes and vegetation:
+
+     beach-dune.glb     128 tris   2 prims   low wind-shaped sand mound
+     mangrove.glb       336 tris   3 prims   stilt roots + broad low canopy
+     flower-shrub.glb   300 tris   4 prims   bush with pink/yellow blooms
+     beach-grass.glb    132 tris   1 prim   crossed tapered blades
+
+   896 triangles for the whole set. Everything is drawn through InstancedMesh —
+   one per (prop, primitive) pair — so the entire beach costs 10 draw calls no
+   matter how many hundred pieces are placed.
+
+   Placement: dunes and grass along the sand strip (z 250-350), mangroves in the
+   wet band near the waterline (z 340-352), shrubs scattered behind the dunes.
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var BASE = 'assets/models/';
+  var V = '?v=1a';
+  var SAND_Y = 0.15;
+
+  var PROPS = {
+    dune:   { url: BASE + 'beach-dune.glb' + V },
+    mangrove: { url: BASE + 'mangrove.glb' + V },
+    shrub:  { url: BASE + 'flower-shrub.glb' + V },
+    grass:  { url: BASE + 'beach-grass.glb' + V }
+  };
+
+  if (typeof THREE === 'undefined' || !THREE.GLTFLoader) {
+    console.warn('vi-nature: THREE.GLTFLoader missing, beach vegetation skipped');
+    return;
+  }
+
+  var loader = new THREE.GLTFLoader();
+  if (THREE.DRACOLoader) {
+    var dl = new THREE.DRACOLoader();
+    dl.setDecoderPath('assets/vendor/three/draco/');
+    loader.setDRACOLoader(dl);
+  }
+
+  var stats = { props: 0, instances: 0, drawCalls: 0, tris: 0 };
+  var rng = (function (seed) {
+    var s = seed >>> 0;
+    return function () { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  })(20260119);
+
+  /* The beach strip runs along x from -300 to 300 between the city edge (z ~ 250)
+     and the waterline (z ~ 355). Keep everything off the stage footprint at
+     (0, 306) and off the causeway ramp at x ~ -240. */
+  function onStage(x, z) { return Math.abs(x) < 34 && z > 270 && z < 345; }
+  function onCauseway(x) { return Math.abs(x + 240) < 16; }
+
+  var placements = { dune: [], mangrove: [], shrub: [], grass: [] };
+
+  // dunes: a loose line along the upper beach
+  for (var i = 0; i < 46; i++) {
+    var x = -290 + rng() * 580;
+    var z = 258 + rng() * 62;
+    if (onStage(x, z) || onCauseway(x)) continue;
+    placements.dune.push({ x: x, z: z, yaw: rng() * Math.PI * 2, s: 0.7 + rng() * 0.9 });
+  }
+
+  // mangroves: the wet band just above the waterline
+  for (var m = 0; m < 26; m++) {
+    var mx = -280 + rng() * 560;
+    var mz = 338 + rng() * 14;
+    if (onStage(mx, mz) || onCauseway(mx)) continue;
+    placements.mangrove.push({ x: mx, z: mz, yaw: rng() * Math.PI * 2, s: 0.8 + rng() * 0.6 });
+  }
+
+  // flowering shrubs: scattered behind the dunes
+  for (var s = 0; s < 70; s++) {
+    var sx = -285 + rng() * 570;
+    var sz = 262 + rng() * 70;
+    if (onStage(sx, sz) || onCauseway(sx)) continue;
+    placements.shrub.push({ x: sx, z: sz, yaw: rng() * Math.PI * 2, s: 0.7 + rng() * 0.8 });
+  }
+
+  // grass tufts: dense on the dune crests
+  for (var g = 0; g < 260; g++) {
+    var gx = -290 + rng() * 580;
+    var gz = 256 + rng() * 74;
+    if (onStage(gx, gz) || onCauseway(gx)) continue;
+    placements.grass.push({ x: gx, z: gz, yaw: rng() * Math.PI * 2, s: 0.8 + rng() * 1.1 });
+  }
+
+  var dummy = new THREE.Object3D();
+
+  function tune(m, name) {
+    if (!m) return;
+    if (/Sand/.test(name))       { m.emissive.setHex(0x241f18); m.emissiveIntensity = 0.55; m.envMapIntensity = 2.4; }
+    else if (/Leaf/.test(name))  { m.emissive.setHex(0x0e1a0c); m.emissiveIntensity = 0.6; m.envMapIntensity = 2.2; }
+    else if (/Flower/.test(name)){ m.emissive.setHex(0x3a1020); m.emissiveIntensity = 1.1; m.envMapIntensity = 1.8; }
+    else if (/Grass/.test(name)) { m.emissive.setHex(0x121a0a); m.emissiveIntensity = 0.6; m.envMapIntensity = 2.0; }
+    else                         { m.emissive.setHex(0x14120e); m.emissiveIntensity = 0.5; m.envMapIntensity = 2.2; }
+    m.needsUpdate = true;
+  }
+
+  function build(kind, gltf, list) {
+    if (!list.length) return;
+    var meshes = [];
+    gltf.scene.traverse(function (o) { if (o.isMesh) meshes.push(o); });
+    if (!meshes.length) return;
+
+    for (var mi = 0; mi < meshes.length; mi++) {
+      var src = meshes[mi];
+      var mat = src.material.clone();
+      tune(mat, src.name || mat.name || '');
+      var im = new THREE.InstancedMesh(src.geometry.clone(), mat, list.length);
+      im.castShadow = true;
+      im.receiveShadow = true;
+      im.frustumCulled = false;
+      im.userData.kind = 'prop';
+      im.userData.__noMerge = true;
+      im.name = 'viNature_' + kind + '_' + mi;
+
+      for (var n = 0; n < list.length; n++) {
+        var p = list[n];
+        dummy.position.set(p.x, SAND_Y, p.z);
+        dummy.rotation.set(0, p.yaw, 0);
+        dummy.scale.set(p.s, p.s, p.s);
+        dummy.updateMatrix();
+        im.setMatrixAt(n, dummy.matrix);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      scene.add(im);
+
+      stats.drawCalls++;
+      var g = src.geometry;
+      var t = g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0);
+      stats.tris += t * list.length;
+    }
+    stats.props++;
+    stats.instances += list.length;
+  }
+
+  var pending = Object.keys(PROPS).map(function (kind) {
+    return new Promise(function (resolve) {
+      loader.load(
+        PROPS[kind].url,
+        function (gltf) { build(kind, gltf, placements[kind]); resolve(kind); },
+        undefined,
+        function (err) { console.warn('vi-nature: ' + kind + ' failed', err); resolve(null); }
+      );
+    });
+  });
+
+  Promise.all(pending).then(function () {
+    console.log(
+      'vi-nature: ' + stats.instances + ' instances across ' + stats.props + ' prop types, ' +
+      stats.drawCalls + ' draw calls, ' + Math.round(stats.tris) + ' tris'
+    );
+  });
+
+  window.__viNature = { getStats: function () { return stats; }, placements: placements };
+})();

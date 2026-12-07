@@ -1,14 +1,14 @@
-# Asset report — D:\dshcreative\yen-neethi-26\assets\models\causeway.glb
+# Asset report — D:\dshcreative\yen-neethi-26\assets\models\beach-grass.glb
 
 - **Verdict:** PASS
 - **Mode:** webp
-- **Size:** 0.19 MB -> 0.01 MB (93.5% saved)
-- **Triangles:** 3636
-- **Draw calls (primitives):** 6
-- **Materials:** 6
+- **Size:** 0.01 MB -> 0 MB (76.1% saved)
+- **Triangles:** 132
+- **Draw calls (primitives):** 1
+- **Materials:** 1
 - **Textures:** none
 - **Animations:** none
-- **Extensions:** KHR_draco_mesh_compression, KHR_materials_emissive_strength
+- **Extensions:** KHR_draco_mesh_compression
 
 ## Budgets
 - PASS — fileSize
