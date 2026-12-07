@@ -2256,7 +2256,7 @@ function compactCarLOD(model, isFar) {
   }
   return model;
 }
-function normalizeCarModel(model, ref) {
+function normalizeCarModel(model, ref, targetLen) {
   if (ref) { // same source coordinates as ref (LOD chain): reuse its exact fit so levels never jump
     model.scale.copy(ref.scale); model.rotation.copy(ref.rotation); model.position.copy(ref.position);
     model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
@@ -2264,7 +2264,11 @@ function normalizeCarModel(model, ref) {
   }
   const box = new THREE.Box3().setFromObject(model);
   const size = new THREE.Vector3(); box.getSize(size);
-  model.scale.setScalar(4.4 / Math.max(size.x, size.z, 0.001));
+  /* targetLen defaults to 4.4 m, which is right for cars but squashes a bus to car
+     length. Models that are not cars pass their real length. */
+  const want = targetLen || 4.4;
+  model.scale.setScalar(want / Math.max(size.x, size.z, 0.001));
+  model.userData.carLen = want;
   model.rotation.y = CAR_YAW_FIX;
   const norm = new THREE.Box3().setFromObject(model);
   const ctr = new THREE.Vector3(); norm.getCenter(ctr);
@@ -2386,10 +2390,12 @@ const CAR_FLEET = [];
 function makeGLBCar(spec) {
   const isHeroSpec = !!spec; spec = spec || { name: 'FERRARI 599', color: 0xd91e3a, maxSpd: R(33, 37), accel: R(16.5, 18.5), steer: R(2.25, 2.45), style: 0 };
   const g = new THREE.Group();
+  let carLen = 4.45;   // drives the raycast hit box; a bus needs a much longer one
   // public cars: mostly the authored fleet, occasionally the Ferrari LOD so a sports
   // car still turns up; the hero always keeps full detail
   if (!isHeroSpec && CAR_FLEET.length && Math.random() < 0.82) {
     const tpl = CAR_FLEET[(Math.random() * CAR_FLEET.length) | 0];
+    carLen = tpl.userData.carLen || 4.45;
     /* Wrap the fleet car in a LOD with a single level plus a hide level. The models are
        only ~570 tris so this is not about triangles — it is about draw calls: each fleet
        car is 7 primitives and without a hide distance all 66 of them submit every frame,
@@ -2458,8 +2464,11 @@ function makeGLBCar(spec) {
   const nitroFlames = makeExhaustPlumes(g, exhaustTips, 0.285, -2.14);
   // 12-triangle invisible raycast hitbox proxy (4,800x faster than brute-force raycasting 57K Ferrari tris!)
   g.traverse(o => { if (o.isMesh) o.raycast = () => {}; });
-  const hitBox = new THREE.Mesh(CAR_HIT_GEO, CAR_HIT_MAT);
-  hitBox.position.set(0, 0.72, 0);
+  const hitBox = new THREE.Mesh(
+    Math.abs(carLen - 4.45) < 0.01 ? CAR_HIT_GEO
+      : new THREE.BoxGeometry(2.05 * carLen / 4.45, 1.32 * carLen / 4.45, carLen),
+    CAR_HIT_MAT);
+  hitBox.position.set(0, 0.72 * carLen / 4.45, 0);
   hitBox.userData.kind = 'car';
   g.add(hitBox);
   g.userData.kind = 'car'; targets.push(hitBox); scene.add(g);
@@ -2513,10 +2522,13 @@ if (window.THREE && THREE.GLTFLoader) {
   const lodPromise = Promise.all([loadP('assets/models/ferrari-mid-opt.glb'), loadP('assets/models/ferrari-far-opt.glb')]).then(([mid, far]) => {
     try { if (mid) { CAR_LOD = compactCarLOD(normalizeCarModel(mid), false); if (far) CAR_FAR = compactCarLOD(normalizeCarModel(far, CAR_LOD), true); } } catch (e) { console.warn('car LOD setup failed', e); }
     // background fleet: loaded before bootWorldCars so the first spawn already has variety
-    return Promise.all(['car-sedan', 'car-van', 'car-pickup', 'car-suv', 'car-hatchback'].map(n =>
+    return Promise.all([
+      ['car-sedan', 4.4], ['car-van', 5.2], ['car-pickup', 5.0],
+      ['car-suv', 4.7], ['car-hatchback', 3.9], ['car-bus', 11.0]
+    ].map(([n, len]) =>
       loadP('assets/models/' + n + '.glb').then(scene => {
         if (!scene) return null;
-        try { CAR_FLEET.push(normalizeCarModel(scene)); } catch (e) { console.warn('fleet ' + n + ' failed', e); }
+        try { CAR_FLEET.push(normalizeCarModel(scene, null, len)); } catch (e) { console.warn('fleet ' + n + ' failed', e); }
         return null;
       })
     ));

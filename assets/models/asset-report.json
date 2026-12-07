@@ -1,15 +1,15 @@
 {
   "tool": "optimize-asset",
-  "input": "D:\\dshcreative\\assets\\raw\\car-hatchback.glb",
-  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\car-hatchback.glb",
+  "input": "D:\\dshcreative\\assets\\raw\\car-bus.glb",
+  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\car-bus.glb",
   "mode": "webp",
-  "startedAt": "2026-12-07T18:20:02.238Z",
+  "startedAt": "2026-12-07T18:26:47.033Z",
   "before": {
-    "file": "D:\\dshcreative\\assets\\raw\\car-hatchback.glb",
-    "bytes": 35032,
-    "mb": 0.03,
-    "triangles": 556,
-    "vertices": 984,
+    "file": "D:\\dshcreative\\assets\\raw\\car-bus.glb",
+    "bytes": 44360,
+    "mb": 0.04,
+    "triangles": 736,
+    "vertices": 1344,
     "drawCalls": 13,
     "meshes": 9,
     "nodes": 9,
@@ -59,11 +59,11 @@
     ]
   },
   "after": {
-    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\car-hatchback.glb",
-    "bytes": 9044,
+    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\car-bus.glb",
+    "bytes": 9344,
     "mb": 0.01,
-    "triangles": 556,
-    "vertices": 984,
+    "triangles": 736,
+    "vertices": 1344,
     "drawCalls": 7,
     "meshes": 6,
     "nodes": 6,
@@ -113,7 +113,7 @@
       "KHR_materials_emissive_strength"
     ]
   },
-  "cliOutput": "❯ dedup\r\n✔ dedup                7ms\r\n❯ instance\r\n✔ instance             1ms\r\n❯ flatten\r\n✔ flatten              2ms\r\n❯ join\r\n✔ join                 13ms\r\n❯ weld\r\n✔ weld                 9ms\r\n❯ simplify\r\n✔ simplify             7ms\r\n❯ resample\r\n✔ resample             0ms\r\n❯ prune\r\n✔ prune                3ms\r\n❯ sparse\r\n✔ sparse               1ms\r\n❯ textureCompress\r\n✔ textureCompress      0ms\r\n❯ draco\r\n✔ draco                5ms\r\n\ninfo: car-hatchback.glb (35.03 KB) → car-hatchback.glb (9.04 KB)",
+  "cliOutput": "❯ dedup\r\n✔ dedup                9ms\r\n❯ instance\r\n✔ instance             1ms\r\n❯ flatten\r\n✔ flatten              1ms\r\n❯ join\r\n✔ join                 19ms\r\n❯ weld\r\n✔ weld                 10ms\r\n❯ simplify\r\n✔ simplify             6ms\r\n❯ resample\r\n✔ resample             1ms\r\n❯ prune\r\n✔ prune                3ms\r\n❯ sparse\r\n✔ sparse               2ms\r\n❯ textureCompress\r\n✔ textureCompress      0ms\r\n❯ draco\r\n✔ draco                8ms\r\n\ninfo: car-bus.glb (44.36 KB) → car-bus.glb (9.34 KB)",
   "gates": {
     "fileSize": true,
     "textures": true,
@@ -121,6 +121,6 @@
     "drawCalls": true
   },
   "pass": true,
-  "savedPct": 74.2,
+  "savedPct": 78.9,
   "gateIssues": []
 }
