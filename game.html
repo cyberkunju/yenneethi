@@ -4055,6 +4055,94 @@ function addFootprint(x, z, yaw, tm) {
   _footOff.needsUpdate = _footRot.needsUpdate = _footBirth.needsUpdate = true;
 }
 
+/* ---------------------------------------------------------------------------
+   BIRDS
+   The sky over the city was completely empty. Three flocks of gulls now circle
+   above the bay. Everything — orbit, bob, wing flap, heading — is computed in the
+   vertex shader from a per-instance phase, so the whole flock is one draw call and
+   costs no CPU per frame.
+   --------------------------------------------------------------------------- */
+const BIRD_N = 84;
+const birdGeo = new THREE.InstancedBufferGeometry();
+{
+  // a bird is two triangles: body centre, two wing tips, two wing roots
+  const pos = new Float32Array([
+    0, 0, 0, -1.0, 0, -0.28, -0.26, 0, 0.30,
+    0, 0, 0, 0.26, 0, 0.30, 1.0, 0, -0.28
+  ]);
+  birdGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const centre = new Float32Array(BIRD_N * 2);
+  const radius = new Float32Array(BIRD_N);
+  const height = new Float32Array(BIRD_N);
+  const phase = new Float32Array(BIRD_N);
+  const speed = new Float32Array(BIRD_N);
+  const scale = new Float32Array(BIRD_N);
+  // three flocks over the bay, the marina and downtown
+  const FLOCKS = [[40, 420, 42], [-150, 330, 34], [180, 120, 48]];
+  for (let i = 0; i < BIRD_N; i++) {
+    const f = FLOCKS[i % FLOCKS.length];
+    centre[i * 2] = f[0] + R(-16, 16);
+    centre[i * 2 + 1] = f[1] + R(-16, 16);
+    radius[i] = R(12, f[2]);
+    height[i] = R(22, 44);
+    phase[i] = R(0, Math.PI * 2);
+    speed[i] = R(0.10, 0.22) * (Math.random() < 0.5 ? 1 : -1);
+    /* 1.4-2.4 gives a 2.8-4.8 m wingspan — larger than a real gull, but a 1.4 m bird
+       at 40 m is a couple of pixels and reads as dirt on the lens. */
+    scale[i] = R(1.4, 2.4);
+  }
+  birdGeo.setAttribute('aCentre', new THREE.InstancedBufferAttribute(centre, 2));
+  birdGeo.setAttribute('aRadius', new THREE.InstancedBufferAttribute(radius, 1));
+  birdGeo.setAttribute('aHeight', new THREE.InstancedBufferAttribute(height, 1));
+  birdGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phase, 1));
+  birdGeo.setAttribute('aSpeed', new THREE.InstancedBufferAttribute(speed, 1));
+  birdGeo.setAttribute('aScale', new THREE.InstancedBufferAttribute(scale, 1));
+  birdGeo.instanceCount = BIRD_N;
+}
+const birdMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true,
+  uniforms: THREE.UniformsUtils.merge([
+    THREE.UniformsLib.fog,
+    { uTime: { value: 0 } }
+  ]),
+  vertexShader: `
+    attribute vec2 aCentre;
+    attribute float aRadius;
+    attribute float aHeight;
+    attribute float aPhase;
+    attribute float aSpeed;
+    attribute float aScale;
+    uniform float uTime;
+    #include <fog_pars_vertex>
+    void main() {
+      float ang = aPhase + uTime * aSpeed;
+      vec3 c = vec3(
+        aCentre.x + cos(ang) * aRadius,
+        aHeight + sin(uTime * 0.6 + aPhase) * 1.6,
+        aCentre.y + sin(ang) * aRadius
+      );
+      // heading is the orbit tangent, so birds always fly nose-first
+      float yaw = atan(-sin(ang) * sign(aSpeed), cos(ang) * sign(aSpeed));
+      vec3 p = position * aScale;
+      // wing flap: tips rise and fall, body stays put
+      p.y += abs(p.x) * sin(uTime * 8.5 + aPhase * 3.0) * 0.42;
+      float cs = cos(yaw), sn = sin(yaw);
+      vec3 rp = vec3(p.x * cs - p.z * sn, p.y, p.x * sn + p.z * cs) + c;
+      vec4 mvPosition = modelViewMatrix * vec4(rp, 1.0);
+      gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+    }`,
+  fragmentShader: `
+    #include <fog_pars_fragment>
+    void main() {
+      gl_FragColor = vec4(0.055, 0.050, 0.065, 0.92);
+      #include <fog_fragment>
+    }`,
+});
+const birdMesh = new THREE.Mesh(birdGeo, birdMat);
+birdMesh.frustumCulled = false;
+scene.add(birdMesh);
+
 const sparks = [];
 const sg = new THREE.BoxGeometry(0.042, 0.042, 0.042);
 const smSpark = new THREE.MeshBasicMaterial({ color: 0xffc060 });
@@ -5917,6 +6005,7 @@ function frame() {
   wt.offset.y += dt * 0.002;
   skidMat.uniforms.uTime.value = tm;   // drives the skid-mark fade entirely on the GPU
   footMat.uniforms.uTime.value = tm;   // same trick for the sand footprints
+  birdMat.uniforms.uTime.value = tm;   // and the gulls
 
   for (const n of npcs) {
     const g = n.g;
