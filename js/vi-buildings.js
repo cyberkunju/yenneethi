@@ -35,7 +35,8 @@
     glass:   { url: BASE + 'glass-tower.glb' + V,   w: 22.0, d: 18.0, h: 105.4 },
     midrise: { url: BASE + 'deco-midrise.glb' + V,  w: 19.0, d: 17.0, h: 26.0 },
     lighthouse: { url: BASE + 'lighthouse.glb' + V, w: 26.0, d: 20.0, h: 38.8 },
-    marina:     { url: BASE + 'marina.glb' + V,     w: 74.0, d: 3.2,  h: 5.0 }
+    marina:     { url: BASE + 'marina.glb' + V,     w: 74.0, d: 3.2,  h: 5.0 },
+    bridge:     { url: BASE + 'causeway.glb' + V,   w: 26.0, d: 241.0, h: 12.9 }
   };
 
   /* Fixed-position landmarks. These are not city blocks — they sit on the shoreline and
@@ -43,7 +44,11 @@
      The sea plane spans z = 355..1055 (vi-world.js), so anything past z = 355 is water. */
   var FIXED = [
     { kind: 'lighthouse', x: -205, z: 425, yaw: 0.35 },
-    { kind: 'marina',     x: 150,  z: 392, yaw: 0.0 }
+    { kind: 'marina',     x: 150,  z: 392, yaw: 0.0 },
+    /* Causeway: built along +Y in Blender, which is -Z in three.js, so yaw = PI turns
+       it to run out to sea. The beach ramp lands at z ~337 on sand and the deck runs
+       from z = 350 to z = 560 over open water, passing 35 m east of the lighthouse. */
+    { kind: 'bridge',     x: -240, z: 350, yaw: Math.PI, noCollide: true }
   ];
 
   var slots = (typeof window.__viLandmarkSlots !== 'undefined') ? window.__viLandmarkSlots : [];
@@ -84,6 +89,15 @@
       else if (/Red/.test(n))   { m.emissive.setHex(0x2a0604); m.emissiveIntensity = 0.5; m.envMapIntensity = 2.4; }
       else if (/White/.test(n)) { m.emissive.setHex(0x1c1a18); m.emissiveIntensity = 0.55; m.envMapIntensity = 2.6; }
       else                      { m.emissive.setHex(0x101012); m.emissiveIntensity = 0.4; m.envMapIntensity = 2.2; }
+    } else if (kind === 'bridge') {
+      /* The causeway is seen almost entirely in silhouette against the sunset, so the
+         concrete needs a lift and the lamp heads have to read as real light sources
+         from the beach. */
+      if (/Lamp/.test(n))      { m.emissive.setHex(0xffdca0); m.emissiveIntensity = 6.0; m.envMapIntensity = 1.0; }
+      else if (/Mark/.test(n)) { m.emissive.setHex(0xd8c020); m.emissiveIntensity = 0.8; m.envMapIntensity = 1.6; }
+      else if (/Conc/.test(n)) { m.emissive.setHex(0x2a2622); m.emissiveIntensity = 0.75; m.envMapIntensity = 2.8; }
+      else if (/Deck/.test(n)) { m.emissive.setHex(0x1a1a1c); m.emissiveIntensity = 0.6; m.envMapIntensity = 2.4; }
+      else                     { m.emissive.setHex(0x14161a); m.emissiveIntensity = 0.5; m.envMapIntensity = 2.4; }
     } else if (kind === 'ferris') {
       /* The wheel is the brightest thing on the beach at night, so the neon rings
          carry real emissive and the steel picks up the sunset. */

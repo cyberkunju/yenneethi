@@ -1,84 +1,47 @@
 {
   "tool": "optimize-asset",
-  "input": "D:\\dshcreative\\assets\\raw\\ferris-gondola.glb",
-  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\ferris-gondola.glb",
+  "input": "D:\\dshcreative\\assets\\raw\\causeway.glb",
+  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\causeway.glb",
   "mode": "webp",
-  "startedAt": "2026-12-07T16:36:39.960Z",
+  "startedAt": "2026-12-07T16:50:12.182Z",
   "before": {
-    "file": "D:\\dshcreative\\assets\\raw\\ferris-gondola.glb",
-    "bytes": 11708,
-    "mb": 0.01,
-    "triangles": 144,
-    "vertices": 288,
-    "drawCalls": 5,
-    "meshes": 5,
-    "nodes": 5,
+    "file": "D:\\dshcreative\\assets\\raw\\causeway.glb",
+    "bytes": 194368,
+    "mb": 0.19,
+    "triangles": 3636,
+    "vertices": 6960,
+    "drawCalls": 6,
+    "meshes": 6,
+    "nodes": 6,
     "scenes": 1,
     "materials": [
       {
-        "name": "FW_Dark",
+        "name": "BR_Conc",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "FW_Glass",
+        "name": "BR_Deck",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "FW_Red",
+        "name": "BR_Lamp",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "FW_Steel",
+        "name": "BR_Mark",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "FW_White",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      }
-    ],
-    "textures": [],
-    "animations": [],
-    "skins": 0,
-    "extensionsUsed": []
-  },
-  "after": {
-    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\ferris-gondola.glb",
-    "bytes": 5408,
-    "mb": 0.01,
-    "triangles": 144,
-    "vertices": 288,
-    "drawCalls": 5,
-    "meshes": 5,
-    "nodes": 5,
-    "scenes": 1,
-    "materials": [
-      {
-        "name": "FW_Dark",
+        "name": "BR_Pile",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "FW_Glass",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "FW_Red",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "FW_Steel",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "FW_White",
+        "name": "BR_Steel",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       }
@@ -87,10 +50,60 @@
     "animations": [],
     "skins": 0,
     "extensionsUsed": [
-      "KHR_draco_mesh_compression"
+      "KHR_materials_emissive_strength"
     ]
   },
-  "cliOutput": "❯ dedup\r\n✔ dedup                4ms\r\n❯ instance\r\n✔ instance             1ms\r\n❯ flatten\r\n✔ flatten              1ms\r\n❯ join\r\n✔ join                 3ms\r\n❯ weld\r\n✔ weld                 3ms\r\n❯ simplify\r\n✔ simplify             2ms\r\n❯ resample\r\n✔ resample             0ms\r\n❯ prune\r\n✔ prune                1ms\r\n❯ sparse\r\n✔ sparse               1ms\r\n❯ textureCompress\r\n✔ textureCompress      0ms\r\n❯ draco\r\n✔ draco                2ms\r\n\ninfo: ferris-gondola.glb (11.71 KB) → ferris-gondola.glb (5.41 KB)",
+  "after": {
+    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\causeway.glb",
+    "bytes": 12712,
+    "mb": 0.01,
+    "triangles": 3636,
+    "vertices": 6960,
+    "drawCalls": 6,
+    "meshes": 6,
+    "nodes": 6,
+    "scenes": 1,
+    "materials": [
+      {
+        "name": "BR_Conc",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "BR_Deck",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "BR_Lamp",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "BR_Mark",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "BR_Pile",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "BR_Steel",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      }
+    ],
+    "textures": [],
+    "animations": [],
+    "skins": 0,
+    "extensionsUsed": [
+      "KHR_draco_mesh_compression",
+      "KHR_materials_emissive_strength"
+    ]
+  },
+  "cliOutput": "❯ dedup\r\n✔ dedup                4ms\r\n❯ instance\r\n✔ instance             1ms\r\n❯ flatten\r\n✔ flatten              1ms\r\n❯ join\r\n✔ join                 10ms\r\n❯ weld\r\n✔ weld                 13ms\r\n❯ simplify\r\n✔ simplify             12ms\r\n❯ resample\r\n✔ resample             34ms\r\n❯ prune\r\n✔ prune                1ms\r\n❯ sparse\r\n✔ sparse               5ms\r\n❯ textureCompress\r\n✔ textureCompress      0ms\r\n❯ draco\r\n✔ draco                8ms\r\n\ninfo: causeway.glb (194.37 KB) → causeway.glb (12.71 KB)",
   "gates": {
     "fileSize": true,
     "textures": true,
@@ -98,6 +111,6 @@
     "drawCalls": true
   },
   "pass": true,
-  "savedPct": 53.8,
+  "savedPct": 93.5,
   "gateIssues": []
 }
