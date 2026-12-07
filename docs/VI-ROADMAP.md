@@ -225,19 +225,24 @@ single visual deficit after shadows.
    with a scrolling normal map. Rebuilt as a 180×90 subdivided plane with the rotation baked
    into the geometry and displaced by four summed Gerstner waves (34/21/12/7 m), with foam on
    the crests. Evidence: `reports/screenshots/ocean-03.png`.
+7. ✅ **Shoreline foam** — a scrolling foam band with a soft fade toward open water hides the
+   hard sea/beach seam.
+8. ✅ **Grass** — crossed alpha-cut tufts (one InstancedMesh) give the lawns volume instead of
+   reading as green paint. Also fixed a draw-call leak: `lawn()` cloned the grass material and
+   texture per lawn, so every lawn was its own draw call and GPU texture. Tiling is now baked
+   into the UVs against one shared material — beach view 447 → 408 draw calls, 54 → 62 FPS.
 
 **Remaining:**
-7. **Modular building kits** from Blender: Art-Deco hotels (South Beach), glass towers
+9. **Modular building kits** from Blender: Art-Deco hotels (South Beach), glass towers
    (Downtown), Mediterranean houses (Palm Grove), warehouses (Port). Trim sheets, window
    parallax / interior mapping. **Blocked: Blender MCP is not running** (addon on disk is
    outdated, expected protocol 18 — run `uvx mcp-for-blender install-addon`, then re-enable
    the addon and click Start MCP Server).
-8. **Landmarks** — YEN NEETHI stage, Ferris wheel, bridge, marina with yachts, lighthouse.
-9. **Streets** — working traffic signals, bus stops, parking meters, newspaper boxes.
-10. **Nature** — grass with variation and instanced clumps, beach sand with footprints,
-    dunes, mangroves, flowering shrubs, proper palm meshes.
-11. **Shoreline foam** where the sea meets the beach (currently a hard seam).
-12. **Interiors** — a handful of enterable shops (convenience store, bar, clothing) and the
+10. **Landmarks** — YEN NEETHI stage, Ferris wheel, bridge, marina with yachts, lighthouse.
+11. **Streets** — working traffic signals, bus stops, parking meters, newspaper boxes.
+12. **Nature** — beach sand with footprints, dunes, mangroves, flowering shrubs, proper palm
+    meshes.
+13. **Interiors** — a handful of enterable shops (convenience store, bar, clothing) and the
     stage backstage.
 
 **Gate:** each district graded ≥ 4/5 for Materials and Geometry on the `photoreal-scorecard`;
