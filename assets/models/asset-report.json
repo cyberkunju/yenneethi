@@ -1,52 +1,57 @@
 {
   "tool": "optimize-asset",
-  "input": "D:\\dshcreative\\assets\\raw\\deco-midrise.glb",
-  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\deco-midrise.glb",
+  "input": "D:\\dshcreative\\assets\\raw\\marina.glb",
+  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\marina.glb",
   "mode": "webp",
-  "startedAt": "2026-12-07T15:22:26.197Z",
+  "startedAt": "2026-12-07T16:16:28.216Z",
   "before": {
-    "file": "D:\\dshcreative\\assets\\raw\\deco-midrise.glb",
-    "bytes": 128028,
-    "mb": 0.12,
-    "triangles": 2256,
-    "vertices": 4512,
-    "drawCalls": 7,
-    "meshes": 7,
-    "nodes": 7,
+    "file": "D:\\dshcreative\\assets\\raw\\marina.glb",
+    "bytes": 80900,
+    "mb": 0.08,
+    "triangles": 1380,
+    "vertices": 2748,
+    "drawCalls": 8,
+    "meshes": 8,
+    "nodes": 8,
     "scenes": 1,
     "materials": [
       {
-        "name": "MR_Awning",
+        "name": "MY_Canvas",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MR_Glass",
+        "name": "MY_Deck",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MR_Lit",
+        "name": "MY_Glass",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MR_Neon",
+        "name": "MY_Hull",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MR_Trim",
+        "name": "MY_Hull2",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MR_Wall",
+        "name": "MY_Light",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MR_Wall2",
+        "name": "MY_Pile",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "MY_Trim",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       }
@@ -59,48 +64,53 @@
     ]
   },
   "after": {
-    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\deco-midrise.glb",
-    "bytes": 12076,
+    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\marina.glb",
+    "bytes": 11536,
     "mb": 0.01,
-    "triangles": 2256,
-    "vertices": 4512,
-    "drawCalls": 7,
-    "meshes": 7,
-    "nodes": 7,
+    "triangles": 1380,
+    "vertices": 2748,
+    "drawCalls": 8,
+    "meshes": 8,
+    "nodes": 8,
     "scenes": 1,
     "materials": [
       {
-        "name": "MR_Awning",
+        "name": "MY_Canvas",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MR_Glass",
+        "name": "MY_Deck",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MR_Lit",
+        "name": "MY_Glass",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MR_Neon",
+        "name": "MY_Hull",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MR_Trim",
+        "name": "MY_Hull2",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MR_Wall",
+        "name": "MY_Light",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MR_Wall2",
+        "name": "MY_Pile",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "MY_Trim",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       }
@@ -113,7 +123,7 @@
       "KHR_materials_emissive_strength"
     ]
   },
-  "cliOutput": "❯ dedup\r\n✔ dedup                7ms\r\n❯ instance\r\n✔ instance             1ms\r\n❯ flatten\r\n✔ flatten              1ms\r\n❯ join\r\n✔ join                 9ms\r\n❯ weld\r\n✔ weld                 12ms\r\n❯ simplify\r\n✔ simplify             9ms\r\n❯ resample\r\n✔ resample             1ms\r\n❯ prune\r\n✔ prune                4ms\r\n❯ sparse\r\n✔ sparse               4ms\r\n❯ textureCompress\r\n✔ textureCompress      1ms\r\n❯ draco\r\n✔ draco                11ms\r\n\ninfo: deco-midrise.glb (128.03 KB) → deco-midrise.glb (12.08 KB)",
+  "cliOutput": "❯ dedup\r\n✔ dedup                5ms\r\n❯ instance\r\n✔ instance             1ms\r\n❯ flatten\r\n✔ flatten              1ms\r\n❯ join\r\n✔ join                 4ms\r\n❯ weld\r\n✔ weld                 6ms\r\n❯ simplify\r\n✔ simplify             5ms\r\n❯ resample\r\n✔ resample             0ms\r\n❯ prune\r\n✔ prune                1ms\r\n❯ sparse\r\n✔ sparse               2ms\r\n❯ textureCompress\r\n✔ textureCompress      0ms\r\n❯ draco\r\n✔ draco                7ms\r\n\ninfo: marina.glb (80.9 KB) → marina.glb (11.54 KB)",
   "gates": {
     "fileSize": true,
     "textures": true,
@@ -121,6 +131,6 @@
     "drawCalls": true
   },
   "pass": true,
-  "savedPct": 90.6,
+  "savedPct": 85.7,
   "gateIssues": []
 }

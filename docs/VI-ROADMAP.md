@@ -247,11 +247,22 @@ single visual deficit after shadows.
    into the UVs against one shared material — beach view 447 → 408 draw calls, 54 → 62 FPS.
 
 **Remaining:**
-9. **Modular building kits** from Blender: Art-Deco hotels (South Beach), glass towers
-   (Downtown), Mediterranean houses (Palm Grove), warehouses (Port). Trim sheets, window
-   parallax / interior mapping. **Blocked: Blender MCP is not running** (addon on disk is
-   outdated, expected protocol 18 — run `uvx mcp-for-blender install-addon`, then re-enable
-   the addon and click Start MCP Server).
+9. ✅ **Modular building kits** — three authored landmark towers built procedurally in Blender
+   5.3 and promoted through `tools/optimize-asset.mjs`:
+   `artdeco-tower.glb` (20×16×71 m, 4,848 tris, 5 prims, 13 KB), `glass-tower.glb`
+   (22×18×105 m, 7,884 tris, 6 prims, 20 KB), `deco-midrise.glb` (19×17×26 m, 2,256 tris,
+   7 prims, 10 KB). Six city slots are reserved in `game.html` (`LANDMARK_SLOTS`) and filled
+   by `js/vi-buildings.js`, so no generic box is generated underneath. The models carry real
+   0.6 m recessed window reveals, stepped art-deco crowns, brass banding and a lit-window mix —
+   the things a flat BoxGeometry with a tiled facade texture can never show.
+   Two traps worth remembering: (a) the promotion gate's default `palette` step folds every
+   material into one palette texture indexed by vertex colour, which on meshes with no vertex
+   colours silently collapsed limestone + glass + brass into a single brass material — use
+   `--no-palette` for multi-material architecture; (b) `vi-perf.js`'s static batcher swallows
+   unmerged meshes, so landmark meshes must set `userData.__noMerge`.
+   Evidence: `reports/screenshots/T1-2-{artdeco,glass3,midrise3,skyline}.png`.
+   Still to build from the same pipeline: Mediterranean houses (Palm Grove), warehouses (Port),
+   trim sheets, window parallax / interior mapping.
 10. **Landmarks** — YEN NEETHI stage, Ferris wheel, bridge, marina with yachts, lighthouse.
 11. **Streets** — working traffic signals, bus stops, parking meters, newspaper boxes.
 12. **Nature** — beach sand with footprints, dunes, mangroves, flowering shrubs, proper palm

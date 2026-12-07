@@ -29,12 +29,22 @@
   'use strict';
 
   var BASE = 'assets/models/';
-  var V = '?v=1b';   // bump whenever the .glb files are re-promoted
+  var V = '?v=1c';   // bump whenever the .glb files are re-promoted
   var VARIANTS = {
     artdeco: { url: BASE + 'artdeco-tower.glb' + V, w: 20.0, d: 16.0, h: 71.2 },
     glass:   { url: BASE + 'glass-tower.glb' + V,   w: 22.0, d: 18.0, h: 105.4 },
-    midrise: { url: BASE + 'deco-midrise.glb' + V,  w: 19.0, d: 17.0, h: 26.0 }
+    midrise: { url: BASE + 'deco-midrise.glb' + V,  w: 19.0, d: 17.0, h: 26.0 },
+    lighthouse: { url: BASE + 'lighthouse.glb' + V, w: 26.0, d: 20.0, h: 38.8 },
+    marina:     { url: BASE + 'marina.glb' + V,     w: 74.0, d: 3.2,  h: 5.0 }
   };
+
+  /* Fixed-position landmarks. These are not city blocks — they sit on the shoreline and
+     in the water, so they are placed by hand rather than through a reserved slot.
+     The sea plane spans z = 355..1055 (vi-world.js), so anything past z = 355 is water. */
+  var FIXED = [
+    { kind: 'lighthouse', x: -205, z: 425, yaw: 0.35 },
+    { kind: 'marina',     x: 150,  z: 392, yaw: 0.0 }
+  ];
 
   var slots = (typeof window.__viLandmarkSlots !== 'undefined') ? window.__viLandmarkSlots : [];
   if (!slots.length) return;
@@ -65,7 +75,26 @@
   function tuneMaterial(m, meshName, kind) {
     if (!m) return;
     var n = meshName || '';
-    if (kind === 'glass') {
+    if (kind === 'lighthouse') {
+      /* The lamp is the whole point of a lighthouse: it has to read as a light source
+         from the far end of the beach, so it gets a real emissive and the lantern glass
+         picks up a warm tint from it. */
+      if (/Lamp/.test(n))       { m.emissive.setHex(0xfff0c0); m.emissiveIntensity = 9.0; m.envMapIntensity = 1.0; }
+      else if (/Glass/.test(n)) { m.emissive.setHex(0xffd890); m.emissiveIntensity = 1.6; m.envMapIntensity = 2.2; }
+      else if (/Red/.test(n))   { m.emissive.setHex(0x2a0604); m.emissiveIntensity = 0.5; m.envMapIntensity = 2.4; }
+      else if (/White/.test(n)) { m.emissive.setHex(0x1c1a18); m.emissiveIntensity = 0.55; m.envMapIntensity = 2.6; }
+      else                      { m.emissive.setHex(0x101012); m.emissiveIntensity = 0.4; m.envMapIntensity = 2.2; }
+    } else if (kind === 'marina') {
+      /* Moored boats sit against the sunset, so the camera sees their shadow side almost
+         exclusively. Without a lift the whole marina is a black silhouette on black water. */
+      if (/Light/.test(n))       { m.emissive.setHex(0xffd8a0); m.emissiveIntensity = 4.0; m.envMapIntensity = 1.2; }
+      else if (/Hull/.test(n))   { m.emissive.setHex(0x3a3c44); m.emissiveIntensity = 1.1; m.envMapIntensity = 3.4; }
+      else if (/Deck/.test(n))   { m.emissive.setHex(0x2e2418); m.emissiveIntensity = 0.9; m.envMapIntensity = 3.0; }
+      else if (/Trim/.test(n))   { m.emissive.setHex(0x3a2608); m.emissiveIntensity = 1.0; m.envMapIntensity = 3.0; }
+      else if (/Canvas/.test(n)) { m.emissive.setHex(0x2a2824); m.emissiveIntensity = 0.9; m.envMapIntensity = 2.8; }
+      else if (/Glass/.test(n))  { m.emissive.setHex(0x2a3a48); m.emissiveIntensity = 1.4; m.envMapIntensity = 2.6; }
+      else                       { m.emissive.setHex(0x1a1a1c); m.emissiveIntensity = 0.7; m.envMapIntensity = 2.6; }
+    } else if (kind === 'glass') {
       /* Curtain wall: at dusk a dark-teal glass slab is indistinguishable from a
          black box, so the facade itself carries a faint interior glow and the
          scattered lit floors burn cool white. */
@@ -120,21 +149,29 @@
     var root = prepare(gltf.scene.clone(true), slot.kind);
 
     /* Deterministic per-slot yaw so the skyline does not look stamped.
-       Slots are keyed by their world position, so a reload is identical. */
-    var seed = Math.abs(Math.round(slot.x * 73856093 ^ slot.z * 19349663));
-    var yaw = ((seed % 4) * Math.PI) / 2;
+       Slots are keyed by their world position, so a reload is identical.
+       Hand-placed shoreline landmarks carry an explicit yaw instead. */
+    var yaw;
+    if (typeof slot.yaw === 'number') {
+      yaw = slot.yaw;
+    } else {
+      var seed = Math.abs(Math.round(slot.x * 73856093 ^ slot.z * 19349663));
+      yaw = ((seed % 4) * Math.PI) / 2;
+    }
 
-    root.position.set(slot.x, 0, slot.z);
+    root.position.set(slot.x, slot.y || 0, slot.z);
     root.rotation.y = yaw;
     scene.add(root);
 
     /* Collision + minimap. The footprint is rotated by 90 deg multiples, so the
-       axis-aligned rect is just w/d swapped on odd quarter-turns. */
+       axis-aligned rect is just w/d swapped on odd quarter-turns. Shoreline pieces
+       (lighthouse rock, marina pontoon) sit in water the player cannot walk on, so
+       they opt out of collision but still show on the minimap. */
     var swap = (Math.round(yaw / (Math.PI / 2)) % 2) === 1;
     var hw = (swap ? V.d : V.w) / 2;
     var hd = (swap ? V.w : V.d) / 2;
     var rect = [slot.x - hw, slot.x + hw, slot.z - hd, slot.z + hd];
-    if (typeof cols !== 'undefined' && cols.push) cols.push(rect);
+    if (!slot.noCollide && typeof cols !== 'undefined' && cols.push) cols.push(rect);
     if (typeof bldRects !== 'undefined' && bldRects.push) bldRects.push(rect);
     if (typeof MAPX !== 'undefined' && MAPX.blds) MAPX.blds.push([rect[0], rect[1], rect[2], rect[3], 'bld']);
 
@@ -170,8 +207,9 @@
   }
 
   /* ---- load ------------------------------------------------------------- */
+  var all = slots.concat(FIXED);
   var kinds = {};
-  for (var i = 0; i < slots.length; i++) kinds[slots[i].kind] = true;
+  for (var i = 0; i < all.length; i++) kinds[all[i].kind] = true;
 
   var pending = Object.keys(kinds).map(function (kind) {
     return new Promise(function (resolve) {
@@ -185,13 +223,13 @@
   });
 
   Promise.all(pending).then(function () {
-    for (var s = 0; s < slots.length; s++) {
-      var slot = slots[s];
+    for (var s = 0; s < all.length; s++) {
+      var slot = all[s];
       if (loaded[slot.kind]) place(slot, loaded[slot.kind]);
       else fallback(slot);
     }
     console.log(
-      'vi-buildings: ' + stats.landmarks + '/' + slots.length + ' landmarks, ' +
+      'vi-buildings: ' + stats.landmarks + '/' + all.length + ' landmarks, ' +
       stats.drawCalls + ' draw calls, ' + Math.round(stats.tris) + ' tris' +
       (stats.failed ? ', ' + stats.failed + ' fallback' : '')
     );
@@ -200,6 +238,7 @@
   window.__viBuildings = {
     getStats: function () { return stats; },
     slots: slots,
+    fixed: FIXED,
     variants: VARIANTS
   };
 })();

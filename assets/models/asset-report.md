@@ -1,11 +1,11 @@
-# Asset report — D:\dshcreative\yen-neethi-26\assets\models\deco-midrise.glb
+# Asset report — D:\dshcreative\yen-neethi-26\assets\models\marina.glb
 
 - **Verdict:** PASS
 - **Mode:** webp
-- **Size:** 0.12 MB -> 0.01 MB (90.6% saved)
-- **Triangles:** 2256
-- **Draw calls (primitives):** 7
-- **Materials:** 7
+- **Size:** 0.08 MB -> 0.01 MB (85.7% saved)
+- **Triangles:** 1380
+- **Draw calls (primitives):** 8
+- **Materials:** 8
 - **Textures:** none
 - **Animations:** none
 - **Extensions:** KHR_draco_mesh_compression, KHR_materials_emissive_strength
