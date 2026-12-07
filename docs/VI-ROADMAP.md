@@ -376,7 +376,17 @@ above 5 cm per stride; hands on grips within 2 cm; 60 FPS with both heroes visib
 **Remaining:**
 2. **Sidewalk navigation mesh** — crossings are corner-to-corner; peds still cannot path around
    obstacles or take arbitrary routes.
-3. **Crossings with signals** — pedestrians currently cross regardless of the traffic light.
+3. ✅ **Crossings with signals** — pedestrians crossed regardless of the traffic light. They
+   now wait at the kerb for a green. `__viStreet.phase(tm)` returns the current lamp state per
+   phase group, reusing the same 12 s cycle the lamps already run (5 s green, 1.5 s amber, 5.5 s
+   red, groups half a cycle apart); group 0 drives north-south crossings, group 1 east-west.
+   `startCrossing` works out the crossing direction from the corner pair it picked, checks the
+   matching lamp, and if it is not green sets `waitLight` to 0.4–1.1 s and returns without
+   crossing. The pedestrian stands still while waiting and retries when the timer expires, so
+   it crosses as soon as the light turns green rather than on a fixed schedule.
+   Verified: `phase()` cycles correctly across a 12 s window; 1–2 of the 80 street pedestrians
+   are waiting at a kerb at any moment while 5–8 are mid-crossing.
+   Evidence: `reports/screenshots/ped-wait-light2.png`.
 4. ✅ **Idle scenarios** — every street pedestrian walked its ring forever and never stopped.
    They now pause for 2.5–6.5 s roughly 1.7 times per lap and play one of the four idle
    animations the Rocketbox cast already ships with (`idle_look_around_01`,
