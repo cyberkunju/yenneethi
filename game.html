@@ -3694,7 +3694,7 @@ for (let n = 0; n < 80; n++) {
     t: R(0, 216), s: R(1.2, 2.0) * (Math.random() < 0.5 ? 1 : -1),
     ph: R(0, 6), dead: 0, hp: 100, flinch: 0, panic: 0, fallRoll: 0,
     ragdoll: false, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, spinZ: 0,
-    cross: null, lastCorner: -1, idle: 0, idleKind: 0
+    cross: null, lastCorner: -1, idle: 0, idleKind: 0, waitLight: 0
   };
   g.userData.npc = o;
   npcs.push(o);
@@ -3733,7 +3733,7 @@ let _simFrame = 0;
 const _cornerOf = (cx, cz, k) => [
   [cx - 27, cz - 27], [cx + 27, cz - 27], [cx + 27, cz + 27], [cx - 27, cz + 27]
 ][k];
-function startCrossing(n) {
+function startCrossing(n, tm) {
   const k = ((Math.round(n.t / 54) % 4) + 4) % 4;
   const from = _cornerOf(n.cx, n.cz, k);
   // the two neighbours that share this corner
@@ -3746,6 +3746,13 @@ function startCrossing(n) {
   // never walk off the edge of the city
   if (Math.abs(o[0]) > N * P || Math.abs(o[1]) > N * P) return;
   const to = _cornerOf(o[0], o[1], o[2]);
+  /* Wait for the light. Group 0 drives north-south crossings, group 1 east-west; if the
+     lamp for this direction is not green the pedestrian stands at the kerb and retries. */
+  if (window.__viStreet && window.__viStreet.phase) {
+    const ph = window.__viStreet.phase(tm);
+    const ns = Math.abs(to[1] - from[1]) > Math.abs(to[0] - from[0]);
+    if (ph[ns ? 0 : 1] !== 'green') { n.waitLight = R(0.4, 1.1); return; }
+  }
   const dist = Math.hypot(to[0] - from[0], to[1] - from[1]);
   if (dist < 1) return;
   n.cross = {
@@ -6115,7 +6122,13 @@ function frame() {
     const cornerNow = Math.floor(n.t / 54);
     if (cornerNow !== n.lastCorner) {
       n.lastCorner = cornerNow;
-      if (Math.random() < 0.22) startCrossing(n);
+      if (Math.random() < 0.22) startCrossing(n, tm);
+    }
+    /* Waiting at the kerb for a green: retry shortly, and keep the ped standing still. */
+    if (n.waitLight > 0) {
+      n.waitLight -= dt;
+      n.t -= n.s * pm * dt * (n.flinch > 0 ? 0.25 : 1);
+      if (n.waitLight <= 0) startCrossing(n, tm);
     }
 
     // Zero-alloc ring walk + only update hidden off-screen NPC transforms every 4th frame
@@ -6187,7 +6200,7 @@ frame();
 <script src="js/vi-world.js?v=21a"></script>
 <script src="js/vi-city.js?v=20a"></script>
 <script src="js/vi-buildings.js?v=26"></script>
-<script src="js/vi-street.js?v=1b"></script>
+<script src="js/vi-street.js?v=1c"></script>
 <script src="js/vi-nature.js?v=1d"></script>
 <script src="js/vi-perf.js?v=21b"></script>
 <script src="js/vi-hud.js?v=23b"></script>

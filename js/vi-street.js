@@ -218,6 +218,16 @@
   window.__viStreet = {
     getStats: function () { return stats; },
     placements: placements,
-    lamps: lamps
+    lamps: lamps,
+    /* Current lamp state per phase group, so pedestrians can wait for a green instead of
+       walking into traffic. Group 0 drives north-south crossings, group 1 east-west. */
+    phase: function (tm) {
+      var out = [];
+      for (var g = 0; g < 2; g++) {
+        var t = (tm + g * CYCLE * 0.5) % CYCLE;
+        out.push(t < GREEN_T ? 'green' : t < GREEN_T + AMBER_T ? 'amber' : 'red');
+      }
+      return out;
+    }
   };
 })();
