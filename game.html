@@ -2376,11 +2376,30 @@ function makeExhaustPlumes(parent, xs, y, z) {
 window.__viNitroUniforms = NITRO_FLAME_UNIFORMS;
 const CAR_HIT_GEO = new THREE.BoxGeometry(2.05, 1.32, 4.45);
 const CAR_HIT_MAT = new THREE.MeshBasicMaterial({ visible: false });
+/* Background traffic fleet. Every car in the city used to be the hero Ferrari in a
+   different paint, which read as absurd. These three authored models (sedan, van,
+   pickup, ~570 tris each) carry the same conventions the car system expects:
+   Body_Color / Taillight_Glass / Glass_Gray materials and wheel_fl/fr/rl/rr nodes,
+   so per-car paint, wheel spin and steering all work unchanged. They are also far
+   cheaper than the Ferrari LOD (20k tris), so mixing them in is a net win. */
+const CAR_FLEET = [];
 function makeGLBCar(spec) {
   const isHeroSpec = !!spec; spec = spec || { name: 'FERRARI 599', color: 0xd91e3a, maxSpd: R(33, 37), accel: R(16.5, 18.5), steer: R(2.25, 2.45), style: 0 };
   const g = new THREE.Group();
-  // public cars are the exact hero Ferrari at two Blender-decimated LODs (ferrari-mid / ferrari-far); the hero keeps full detail
-  if (!isHeroSpec && CAR_LOD) {
+  // public cars: mostly the authored fleet, occasionally the Ferrari LOD so a sports
+  // car still turns up; the hero always keeps full detail
+  if (!isHeroSpec && CAR_FLEET.length && Math.random() < 0.82) {
+    const tpl = CAR_FLEET[(Math.random() * CAR_FLEET.length) | 0];
+    /* Wrap the fleet car in a LOD with a single level plus a hide level. The models are
+       only ~570 tris so this is not about triangles — it is about draw calls: each fleet
+       car is 7 primitives and without a hide distance all 66 of them submit every frame,
+       which measured +125 draw calls at street level. 150 m is well past the point where
+       a 4.5 m car is more than a few pixels. */
+    const lod = new THREE.LOD(); lod.name = 'carLOD';
+    lod.addLevel(tpl.clone(true), 0);
+    lod.addLevel(new THREE.Object3D(), 150);
+    g.add(lod);
+  } else if (!isHeroSpec && CAR_LOD) {
     const lod = new THREE.LOD(); lod.name = 'carLOD';
     lod.addLevel(CAR_LOD.clone(true), 0);
     if (CAR_FAR) lod.addLevel(CAR_FAR.clone(true), CAR_LOD_FAR);
@@ -2493,7 +2512,15 @@ if (window.THREE && THREE.GLTFLoader) {
   const loadP = url => new Promise(res => gltfLoader.load(url, g => res(g.scene), undefined, () => res(null)));
   const lodPromise = Promise.all([loadP('assets/models/ferrari-mid-opt.glb'), loadP('assets/models/ferrari-far-opt.glb')]).then(([mid, far]) => {
     try { if (mid) { CAR_LOD = compactCarLOD(normalizeCarModel(mid), false); if (far) CAR_FAR = compactCarLOD(normalizeCarModel(far, CAR_LOD), true); } } catch (e) { console.warn('car LOD setup failed', e); }
-  });
+    // background fleet: loaded before bootWorldCars so the first spawn already has variety
+    return Promise.all(['car-sedan', 'car-van', 'car-pickup'].map(n =>
+      loadP('assets/models/' + n + '.glb').then(scene => {
+        if (!scene) return null;
+        try { CAR_FLEET.push(normalizeCarModel(scene)); } catch (e) { console.warn('fleet ' + n + ' failed', e); }
+        return null;
+      })
+    ));
+  }).then(() => { console.log('car fleet: ' + CAR_FLEET.length + ' models'); });
   gltfLoader.load('assets/models/ferrari-hero-opt.glb',
     gltf => { try { CAR_TEMPLATE = compactCarLOD(normalizeCarModel(gltf.scene), false); } catch (err) { console.warn('GLB car setup failed, using built-in cars.', err); } lodPromise.then(bootWorldCars); },
     undefined,

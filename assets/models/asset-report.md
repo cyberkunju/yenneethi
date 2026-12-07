@@ -1,14 +1,14 @@
-# Asset report — D:\dshcreative\yen-neethi-26\assets\models\palm.glb
+# Asset report — D:\dshcreative\yen-neethi-26\assets\models\car-pickup.glb
 
 - **Verdict:** PASS
 - **Mode:** webp
-- **Size:** 0.02 MB -> 0.01 MB (67.2% saved)
-- **Triangles:** 312
-- **Draw calls (primitives):** 5
-- **Materials:** 5
+- **Size:** 0.04 MB -> 0.01 MB (75.5% saved)
+- **Triangles:** 616
+- **Draw calls (primitives):** 7
+- **Materials:** 7
 - **Textures:** none
 - **Animations:** none
-- **Extensions:** KHR_draco_mesh_compression
+- **Extensions:** KHR_draco_mesh_compression, KHR_materials_emissive_strength
 
 ## Budgets
 - PASS — fileSize

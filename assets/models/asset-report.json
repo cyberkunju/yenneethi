@@ -1,84 +1,52 @@
 {
   "tool": "optimize-asset",
-  "input": "D:\\dshcreative\\assets\\raw\\palm.glb",
-  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\palm.glb",
+  "input": "D:\\dshcreative\\assets\\raw\\car-pickup.glb",
+  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\car-pickup.glb",
   "mode": "webp",
-  "startedAt": "2026-12-07T17:33:16.229Z",
+  "startedAt": "2026-12-07T17:53:04.298Z",
   "before": {
-    "file": "D:\\dshcreative\\assets\\raw\\palm.glb",
-    "bytes": 22344,
-    "mb": 0.02,
-    "triangles": 332,
-    "vertices": 660,
-    "drawCalls": 5,
-    "meshes": 5,
-    "nodes": 5,
+    "file": "D:\\dshcreative\\assets\\raw\\car-pickup.glb",
+    "bytes": 37600,
+    "mb": 0.04,
+    "triangles": 616,
+    "vertices": 1104,
+    "drawCalls": 13,
+    "meshes": 9,
+    "nodes": 9,
     "scenes": 1,
     "materials": [
       {
-        "name": "PM_Frond",
+        "name": "Body_Color",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "PM_Frond2",
+        "name": "Glass_Gray",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "PM_Nut",
+        "name": "metal_gray",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "PM_Trunk",
+        "name": "Projector_Glass",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "PM_Trunk2",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      }
-    ],
-    "textures": [],
-    "animations": [],
-    "skins": 0,
-    "extensionsUsed": []
-  },
-  "after": {
-    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\palm.glb",
-    "bytes": 7324,
-    "mb": 0.01,
-    "triangles": 312,
-    "vertices": 640,
-    "drawCalls": 5,
-    "meshes": 5,
-    "nodes": 5,
-    "scenes": 1,
-    "materials": [
-      {
-        "name": "PM_Frond",
+        "name": "Taillight_Glass",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "PM_Frond2",
+        "name": "Tires",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "PM_Nut",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "PM_Trunk",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "PM_Trunk2",
+        "name": "rim_alloy",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       }
@@ -87,10 +55,65 @@
     "animations": [],
     "skins": 0,
     "extensionsUsed": [
-      "KHR_draco_mesh_compression"
+      "KHR_materials_emissive_strength"
     ]
   },
-  "cliOutput": "❯ dedup\r\n✔ dedup                4ms\r\n❯ instance\r\n✔ instance             2ms\r\n❯ flatten\r\n✔ flatten              1ms\r\n❯ join\r\n✔ join                 4ms\r\n❯ weld\r\n✔ weld                 6ms\r\n❯ simplify\r\n✔ simplify             5ms\r\n❯ resample\r\n✔ resample             1ms\r\n❯ prune\r\n✔ prune                2ms\r\n❯ sparse\r\n✔ sparse               1ms\r\n❯ textureCompress\r\n✔ textureCompress      0ms\r\n❯ draco\r\n✔ draco                4ms\r\n\ninfo: palm.glb (22.34 KB) → palm.glb (7.32 KB)",
+  "after": {
+    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\car-pickup.glb",
+    "bytes": 9228,
+    "mb": 0.01,
+    "triangles": 616,
+    "vertices": 1104,
+    "drawCalls": 7,
+    "meshes": 6,
+    "nodes": 6,
+    "scenes": 1,
+    "materials": [
+      {
+        "name": "Body_Color",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "Glass_Gray",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "metal_gray",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "Projector_Glass",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "Taillight_Glass",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "Tires",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      },
+      {
+        "name": "rim_alloy",
+        "alphaMode": "OPAQUE",
+        "doubleSided": true
+      }
+    ],
+    "textures": [],
+    "animations": [],
+    "skins": 0,
+    "extensionsUsed": [
+      "KHR_draco_mesh_compression",
+      "KHR_materials_emissive_strength"
+    ]
+  },
+  "cliOutput": "❯ dedup\r\n✔ dedup                6ms\r\n❯ instance\r\n✔ instance             1ms\r\n❯ flatten\r\n✔ flatten              1ms\r\n❯ join\r\n✔ join                 10ms\r\n❯ weld\r\n✔ weld                 6ms\r\n❯ simplify\r\n✔ simplify             5ms\r\n❯ resample\r\n✔ resample             1ms\r\n❯ prune\r\n✔ prune                1ms\r\n❯ sparse\r\n✔ sparse               1ms\r\n❯ textureCompress\r\n✔ textureCompress      0ms\r\n❯ draco\r\n✔ draco                7ms\r\n\ninfo: car-pickup.glb (37.6 KB) → car-pickup.glb (9.23 KB)",
   "gates": {
     "fileSize": true,
     "textures": true,
@@ -98,6 +121,6 @@
     "drawCalls": true
   },
   "pass": true,
-  "savedPct": 67.2,
+  "savedPct": 75.5,
   "gateIssues": []
 }
