@@ -61,12 +61,31 @@ not our content. Reaching 30 fps at 4× throttle would need a fundamentally diff
 path (single-pass forward, no composer), not more culling.
 
 ### H-4 · Still open
-- The governor's panic path calls `setShadowsEnabled(false)`, which measured **0.6 fps** in
-  one window — eight times slower than leaving shadows on. Needs re-measurement; if real, the
-  rescue path can make a slow device worse before it makes it better.
+- ~~The governor's panic path calls `setShadowsEnabled(false)`~~ — **stale, already fixed.**
+  The current panic path (`vi-perf.js` §6) never disables shadows; it steps
+  `setShadowCadence(4)` + `setShadowMapSize(512)` first, then crowd/vehicle draw distance,
+  and only reaches `setPostMode('direct')` after both cheap tiers have failed. Verified by
+  reading the live code.
 - Spatial streaming: the static batcher merges globally (`GLOBAL_IDX_LIMIT`), so its 90
   chunks span the whole map and cannot be streamed by distance. Streaming needs the batcher
-  to bucket by cell only, which trades draw calls for cullability.
+  to bucket by cell only, which trades draw calls for cullability. Measured: the city is only
+  456 m across and `CELL = 320`, so distance streaming would save ~45 draw calls — and H-3
+  already proved draw calls are not the bottleneck. **Not worth building as a draw-call
+  optimisation.** The part-loading win that *is* real is first-use GPU upload, which H-6
+  now handles.
+
+### H-6 · First-use texture upload hitches — DONE
+`renderer.info.memory.textures` climbs 240 → 427 over 45 s of driving while the JS heap
+stays flat. Instrumenting the `THREE.CanvasTexture` / `DataTexture` / `Texture` /
+`WebGLRenderTarget` constructors for that whole window captured **zero** constructions, so
+these are not allocations — they are the GPU uploading already-loaded textures the first
+time something that uses them is actually drawn. Each one lands mid-gameplay as a frame
+spike on a slow device.
+
+`vi-perf.js` §7b now walks the scene once, 90 frames in (after the loading screen), collects
+every texture referenced by any material slot, and uploads them with
+`renderer.initTexture()` a few per frame under a 1.2 ms budget. Measured: 187 textures
+queued, 21 of them genuinely new uploads, queue drains and the pass disables itself.
 
 ### H-5 · Vehicles drove tail-first, and the bus camera sat inside the bus — DONE
 Four defects, all found by measuring the live scene instead of reading the code.
