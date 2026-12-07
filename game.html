@@ -2099,6 +2099,7 @@ function makeCar(spec = pick(CAR_SPECS)) {
   const carObj = {
     g, spec,
     seatSocket, steerPivot, wheelL, wheelR, doorPivot,
+    dims: { w: 2.05, h: 1.32, l: 4.45 }, hlPos: { x: 0, y: 0.57, z: 2.08 },
     wheelSteerPivots, wheelSpinMeshes, hlMeshes, tlMeshes, revMeshes, nitroFlames,
     doorOpen: 0, steerAng: 0, spd: 0, vx: 0, vz: 0, nitro: 100,
     isTraffic: false, hijacked: false, ax: 0, dir: 1, off: 0, pos: 0, baseSpd: 9
@@ -2128,7 +2129,15 @@ for (let k = -N - 1; k <= N; k++) {
 
 // Every car in the game uses your Ferrari GLB (ferrari-599.glb); procedural cars are the offline fallback
 const HERO_SPEC = { name: 'FERRARI 599', color: 0xd91e3a, maxSpd: 38, accel: 19, steer: 2.5, style: 0 };
-const CAR_YAW_FIX = Math.PI; // GLB nose is -Z in model space; game forward is +Z (procedural convention), so flip it to drive nose-first
+/* Yaw conventions differ between the two asset sets, and getting it wrong makes a car
+   drive tail-first. Measured in model space (mesh-local, before any car-space rotation):
+     Ferrari GLB   : Projector_Glass (headlight) z = -1.79, Taillight_Glass z = +0.89
+                     -> nose toward -Z, so it needs the pi flip.
+     Fleet GLBs    : Projector_Glass z = +2.29, Taillight_Glass z = -2.29 (sedan)
+                     -> nose toward +Z, so it must NOT be flipped.
+   The game drives a car toward +Z at yaw 0, so car space must end up nose-toward +Z. */
+const CAR_YAW_FIX = Math.PI;   // Ferrari: model nose -Z -> car space +Z
+const FLEET_YAW_FIX = 0;       // fleet: model nose already +Z
 let CAR_TEMPLATE = null, CAR_LOD = null, CAR_FAR = null, heroCar = null;
 /* LOD switch distances, in metres. The near LOD is 18 meshes (4 wheels x tire+rim,
    body, glass, taillight, projector, chrome, merged dark trim, merged steering wheel);
@@ -2258,7 +2267,7 @@ function compactCarLOD(model, isFar) {
   }
   return model;
 }
-function normalizeCarModel(model, ref, targetLen) {
+function normalizeCarModel(model, ref, targetLen, yawFix) {
   if (ref) { // same source coordinates as ref (LOD chain): reuse its exact fit so levels never jump
     model.scale.copy(ref.scale); model.rotation.copy(ref.rotation); model.position.copy(ref.position);
     model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
@@ -2271,7 +2280,13 @@ function normalizeCarModel(model, ref, targetLen) {
   const want = targetLen || 4.4;
   model.scale.setScalar(want / Math.max(size.x, size.z, 0.001));
   model.userData.carLen = want;
-  model.rotation.y = CAR_YAW_FIX;
+  /* Yaw convention is NOT shared by every asset. The authored fleet (sedan/van/pickup/
+     suv/hatchback/bus/taxi) is modelled nose-toward -Z, so CAR_YAW_FIX (pi) turns it to
+     +Z, which is the direction the game drives a car at yaw 0. The Ferrari GLB is
+     modelled nose-toward +Z instead, so the same flip left the hero car driving
+     tail-first — its Projector_Glass (headlight) sat at z=-1.85 and its Taillight_Glass
+     at z=+0.91 in car space. Each loader now states its own fix. */
+  model.rotation.y = (yawFix === undefined ? CAR_YAW_FIX : yawFix);
   const norm = new THREE.Box3().setFromObject(model);
   const ctr = new THREE.Vector3(); norm.getCenter(ctr);
   model.position.x -= ctr.x; model.position.z -= ctr.z;
@@ -2493,9 +2508,26 @@ function makeGLBCar(spec) {
   hitBox.position.set(0, hbH * 0.5, 0);
   hitBox.userData.kind = 'car';
   g.add(hitBox);
+  /* Real headlight lens position in car space, read off the model instead of assumed.
+     The shared headlight beam / lens-flare / ground-blob dressing in vi-world.js used to
+     be hardcoded for a 4.4 m car (lens at z=2.08, blob 2.4x5.0), which put an 11 m bus's
+     headlights, light pool and shadow in the middle of its own body. */
+  let hlPos = null;
+  g.updateMatrixWorld(true);   // g is not in the scene yet, so its matrixWorld is stale otherwise
+  g.traverse(o => {
+    if (hlPos || !o.isMesh || !o.material) return;
+    if (!/^Projector_Glass$/i.test(o.material.name || '')) return;
+    const b = new THREE.Box3().setFromObject(o);
+    if (b.isEmpty()) return;
+    const c = new THREE.Vector3(); b.getCenter(c);
+    g.worldToLocal(c);
+    hlPos = { x: c.x, y: c.y, z: c.z };
+  });
+  if (!hlPos) hlPos = { x: 0, y: hbH * 0.45, z: hbL * 0.5 - 0.06 };
   g.userData.kind = 'car'; targets.push(hitBox); scene.add(g);
   const carObj = { g, spec, hitBox,
     seatSocket, steerPivot, wheelL, wheelR, doorPivot,
+    dims: { w: hbW, h: hbH, l: hbL }, hlPos,
     wheelSteerPivots, wheelSpinMeshes, hlMeshes: [], tlMeshes: [], revMeshes: [], nitroFlames, exhaustTips, exhaustPos: { y: exY, z: exZ },
     doorOpen: 0, steerAng: 0, spd: 0, vx: 0, vz: 0, nitro: 100,
     isTraffic: false, hijacked: false, ax: 0, dir: 1, off: 0, pos: 0, baseSpd: 9, spinDir: -1, steerAxis: 'y', tailMat };
@@ -2552,7 +2584,7 @@ if (window.THREE && THREE.GLTFLoader) {
       loadP('assets/models/' + n + '.glb').then(scene => {
         if (!scene) return null;
         try {
-          const m = normalizeCarModel(scene, null, len);
+          const m = normalizeCarModel(scene, null, len, FLEET_YAW_FIX);
           if (fixed) m.userData.fixedPaint = fixed;
           CAR_FLEET.push(m);
         } catch (e) { console.warn('fleet ' + n + ' failed', e); }
@@ -5607,6 +5639,15 @@ function frame() {
     cam.fov += (targetFov - cam.fov) * Math.min(1, dt * 8);
     cam.updateProjectionMatrix();
 
+    /* Every in-car camera below was tuned around a 4.4 m / 1.32 m car. Dropped onto the
+       11 m / 3.0 m bus unchanged, the chase camera sat 5.4 m behind the centre — i.e.
+       INSIDE the bus shell — so the whole screen filled with the inside of the body, and
+       the hood camera at 1.44 m was buried in the cabin. Derive the rig from the vehicle. */
+    const cd = car.dims || { w: 2.05, h: 1.32, l: 4.45 };
+    const halfL = cd.l * 0.5;
+    const chaseExtra = Math.max(0, halfL - 2.2) * 2.3;
+    const eyeBase = Math.max(1.38, cd.h * 0.72);
+
     if (hoodView) {
       /* Hood / cockpit camera. The car models have no interior, so a camera at driver eye
          height sits inside the body shell and renders its back faces (measured: at y=1.16
@@ -5614,35 +5655,50 @@ function frame() {
          the car is 1.32 m tall, so 1.44 m clears it and still shows the nose below. */
       const fSin = Math.sin(cg.rotation.y), fCos = Math.cos(cg.rotation.y);
       const rSin = Math.cos(cg.rotation.y), rCos = -Math.sin(cg.rotation.y);
-      const seatX = cg.position.x + rSin * 0.30 + fSin * 0.95;
-      const seatZ = cg.position.z + rCos * 0.30 + fCos * 0.95;
-      cam.position.set(seatX, cg.position.y + 1.44, seatZ);
+      const hoodFwd = Math.max(0.95, halfL - 1.4);
+      const hoodY = cg.position.y + Math.max(1.44, cd.h + 0.12);
+      const seatX = cg.position.x + rSin * 0.30 + fSin * hoodFwd;
+      const seatZ = cg.position.z + rCos * 0.30 + fCos * hoodFwd;
+      cam.position.set(seatX, hoodY, seatZ);
       // look forward along the car, with a little pitch from the mouse
       const pitch = clamp(S.pitch * 0.6, -0.5, 0.5);
       cam.lookAt(
         seatX + fSin * 12,
-        cg.position.y + 1.44 + Math.sin(pitch) * 12,
+        hoodY + Math.sin(pitch) * 12,
         seatZ + fCos * 12
       );
     } else if (frontCarView) {
       const fSin = Math.sin(cg.rotation.y), fCos = Math.cos(cg.rotation.y);
       const rSin = Math.cos(cg.rotation.y), rCos = -Math.sin(cg.rotation.y);
-      camP.set(cg.position.x + rSin * 0.38, 1.08, cg.position.z + rCos * 0.38);
-      const wantCam = new V(cg.position.x + fSin * 3.35 + rSin * 0.45, 1.38, cg.position.z + fCos * 3.35 + rCos * 0.45);
+      const frontOut = halfL + 1.6;
+      camP.set(cg.position.x + rSin * 0.38, Math.max(1.08, cd.h * 0.5), cg.position.z + rCos * 0.38);
+      const wantCam = new V(cg.position.x + fSin * frontOut + rSin * 0.45, Math.max(1.38, cd.h * 0.55), cg.position.z + fCos * frontOut + rCos * 0.45);
       cam.position.lerp(wantCam, Math.min(1, dt * 12));
       cam.lookAt(camP);
     } else {
       const cp = Math.cos(S.pitch), sy = Math.sin(S.yaw), cy = Math.cos(S.yaw);
       const dir = new V(-sy * cp, Math.sin(S.pitch), -cy * cp);
-      camP.set(cg.position.x, 1.38, cg.position.z);
-      const chaseDist = (S.camMode === 2 ? 6.8 : 5.4) + clamp(cSpd * 0.04, 0, 1.3);
+      camP.set(cg.position.x, Math.max(1.38, cd.h * 0.5), cg.position.z);
+      const chaseDist = (S.camMode === 2 ? 6.8 : 5.4) + clamp(cSpd * 0.04, 0, 1.3) + chaseExtra;
       const wantCam = camP.clone().addScaledVector(dir, -chaseDist);
-      wantCam.y += 0.65;
+      // Tall vehicles need the eye above the roof, or the body fills the bottom of the frame.
+      wantCam.y = Math.max(camP.y + 0.65, cd.h > 1.9 ? cd.h + 0.9 : 0);
 
       const to = wantCam.clone().sub(camP), len = to.length();
       to.normalize();
       const ch = fastRaycastCols(camP, to, 0.05, len);
-      cam.position.copy(ch ? camP.clone().addScaledVector(to, Math.max(0.6, ch.distance - 0.35)) : wantCam);
+      let dist = ch ? Math.max(0.6, ch.distance - 0.35) : chaseDist;
+      /* Camera collision used to win unconditionally, so backing an 11 m bus toward a wall
+         clamped the eye to ~4.6 m from its centre — inside its own 5.5 m rear overhang, and
+         the whole screen went to the inside of the body shell. When there is not enough room
+         behind the vehicle, rise over the roof instead of burying the camera in it. */
+      const minClear = halfL + 1.1;
+      const over = clamp((minClear - dist) / Math.max(0.001, minClear * 0.35), 0, 1);
+      cam.position.copy(camP.clone().addScaledVector(to, dist));
+      if (over > 0) {
+        const roofY = cd.h + 1.15;
+        if (roofY > cam.position.y) cam.position.y += (roofY - cam.position.y) * over;
+      }
       if (cam.position.y < 0.45) cam.position.y = 0.45; // never dip under the road when looking up
       cam.lookAt(camP.clone().addScaledVector(dir, 6));
     }
@@ -6235,7 +6291,7 @@ updAmmoUI();
 frame();
 </script>
 <script src="js/vice-gta.js?v=10a"></script>
-<script src="js/vi-world.js?v=21a"></script>
+<script src="js/vi-world.js?v=21b"></script>
 <script src="js/vi-city.js?v=20a"></script>
 <script src="js/vi-buildings.js?v=26"></script>
 <script src="js/vi-street.js?v=1c"></script>

@@ -1132,17 +1132,30 @@ vec3 gerstner(vec2 p, vec2 dir, float steep, float wl, float spd, float t) {
   const beamMat = new THREE.MeshBasicMaterial({ map: beamTex, color: lin(0xfff4e0).multiplyScalar(0.68), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, fog: true });
   const hlFlareMat = new THREE.SpriteMaterial({ map: glowTex, color: lin(0xfff6e2).multiplyScalar(1.45), transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false });
   const blobGeo = new THREE.PlaneGeometry(2.4, 5.0).rotateX(-Math.PI / 2);
-  // Start right at the headlight lenses (z = 2.05) and project 15.5m straight forward (+Z)!
+  // Start right at the headlight lenses and project 15.5m straight forward (+Z)!
   const beamGeo = new THREE.PlaneGeometry(7.6, 15.5).rotateX(-Math.PI / 2).translate(0, 0, 2.05 + 15.5 / 2);
+  const BEAM_Z0 = 2.05;   // geometry's leading edge in car space, before per-car offset
   function dressCar(c) {
     if (c._vi) return; c._vi = true;
-    const blob = new THREE.Mesh(blobGeo, blobMat); blob.position.y = 0.03; blob.renderOrder = 1; c.g.add(blob);
-    const beam = new THREE.Mesh(beamGeo, beamMat); beam.position.y = 0.055; beam.renderOrder = 2; c.g.add(beam); c._beam = beam;
+    /* Every one of these was authored for a 4.4 m car and then reused verbatim on an
+       11 m bus, so the bus's light pool started 3.5 m behind its own nose, its lens
+       glints floated inside the cabin and its ground shadow covered a third of the
+       body. Scale from the car's real dimensions and its real headlight position. */
+    const d = c.dims || { w: 2.05, h: 1.32, l: 4.45 };
+    const hl = c.hlPos || { x: 0, y: d.h * 0.45, z: d.l * 0.5 - 0.06 };
+    const blob = new THREE.Mesh(blobGeo, blobMat); blob.position.y = 0.03; blob.renderOrder = 1;
+    blob.scale.set(d.w / 2.4 * 1.06, 1, d.l / 5.0 * 1.06);
+    c.g.add(blob);
+    const beam = new THREE.Mesh(beamGeo, beamMat); beam.position.y = 0.055; beam.renderOrder = 2;
+    beam.scale.set(Math.max(0.62, d.w / 4.2), 1, 1);
+    beam.position.z = hl.z - BEAM_Z0;
+    c.g.add(beam); c._beam = beam;
     // Crisp additive headlight lens glints anchored directly to left & right projector housings (no raycast!)
     const flares = [];
-    for (const sx of [-0.64, 0.64]) {
+    const fx = Math.max(0.34, d.w * 0.31);
+    for (const sx of [-1, 1]) {
       const sp = new THREE.Sprite(hlFlareMat);
-      sp.position.set(sx, 0.57, 2.08);
+      sp.position.set(sx * fx, hl.y, hl.z + 0.03);
       sp.scale.set(0.24, 0.16, 1);
       sp.raycast = () => {};
       c.g.add(sp);
