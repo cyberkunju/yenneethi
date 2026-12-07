@@ -325,7 +325,19 @@ no box building within 150 m of a road.
 **Why:** Lucy and Jason are Ready-Player-Me / Mixamo placeholders with cartoon proportions
 and flat materials. They are on the title screen, so they are the first thing anyone sees.
 
-**What:**
+**Done:**
+- ✅ **Rim light** — the cast is lit mostly from one side against a dark city, so people read
+  as flat silhouettes. Every character material now gets a view-dependent fresnel rim injected
+  via `onBeforeCompile` (before `#include <output_fragment>`, where `outgoingLight` is in scope
+  in r128's meshphysical shader): `outgoingLight += vec3(0.30,0.42,0.62) * pow(1 - dot(N,V), 3) * 1.55`.
+  Deliberately a shader injection rather than an added light — adding or removing a light at
+  runtime forces a recompile of every material in the scene (the 8-second hitch). 0.75 was too
+  subtle to see; 1.55 makes the silhouette edge readable without looking like an outline shader.
+  Evidence: `reports/screenshots/char-rim2.png`.
+- Note: the cast models are **not** placeholders — the body is 4,630 tris and the head 3,434
+  tris with PBR albedo + normal maps. The earlier "placeholder" note was stale.
+
+**What remains:**
 1. **Source** — pick one: Mixamo (free, needs Adobe login), Character Creator / MetaHuman
    exported to glTF (best quality, heavier licence), or Hyper3D Rodin via Blender MCP
    (paid, needs explicit approval).
