@@ -339,9 +339,28 @@ above 5 cm per stride; hands on grips within 2 cm; 60 FPS with both heroes visib
 ### T2-1 · Pedestrian behaviour (extends P7) — **L**
 **Why:** 188 NPCs exist but they walk fixed loops with no reaction to the world.
 
-**What:** sidewalk navigation mesh, crossings with signals, idle scenarios (phone, bench,
-beach, jogging, dancing at the stage), reactions to gunfire/cars (flee, cower, call police),
-crowd LOD to sprites at distance, ambient life (birds, dogs, buskers).
+**Done:**
+1. ✅ **Street crossings** — every pedestrian used to walk a fixed square ring around one
+   block forever, so nobody ever crossed a street. At each corner there is now a 22% chance
+   to cross to the neighbouring block instead of turning. Geometry: a block's ring sits at
+   ±27 m from its centre and blocks are P = 76 m apart, so the gap between rings is 22 m
+   (3 m sidewalk, 16 m road, 3 m sidewalk); corner k is 0=NW/1=NE/2=SE/3=SW and t = k·54.
+   Crossing from corner k lands on the facing corner of the neighbour, which is exactly the
+   straight line across the road, so it is a lerp with no pathfinding. On arrival the ped is
+   handed to the neighbour's ring keeping its direction. Panic/flinch multipliers still apply,
+   so a fleeing pedestrian runs across at 2.4×.
+   Verified: 80 street peds all moving, 8–26 mid-crossing at any moment.
+   Evidence: `reports/screenshots/ped-crossing.png`.
+
+**Remaining:**
+2. **Sidewalk navigation mesh** — crossings are corner-to-corner; peds still cannot path around
+   obstacles or take arbitrary routes.
+3. **Crossings with signals** — pedestrians currently cross regardless of the traffic light.
+4. **Idle scenarios** — phone, bench, beach, jogging, dancing at the stage.
+5. **Reactions** — flee, cower, call police on gunfire/cars (panic and flinch exist; the
+   call-police behaviour does not).
+6. **Crowd LOD to sprites at distance.**
+7. **Ambient life** — birds, dogs, buskers.
 
 **Gate:** 150+ visible pedestrians at ≥ 50 FPS; no pedestrian walks through a building over
 a 5-minute soak.
