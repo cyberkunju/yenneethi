@@ -559,6 +559,21 @@
         if (mat.map) capCrowdTex(mat.map);
         if (mat.normalMap) capCrowdTex(mat.normalMap);
         if (mat.roughnessMap) capCrowdTex(mat.roughnessMap);
+        /* Fresnel rim light. The city is dark and the cast is lit mostly from one side, so
+           people read as flat silhouettes against the background. A view-dependent rim picks
+           out the silhouette edge and makes them pop — without adding a light, which would
+           force a shader recompile of the whole scene (the 8-second hitch). */
+        mat.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <output_fragment>',
+            `{
+              vec3 viRimDir = normalize(vViewPosition);
+              float viRim = pow(1.0 - clamp(dot(normalize(normal), viRimDir), 0.0, 1.0), 3.0);
+              outgoingLight += vec3(0.30, 0.42, 0.62) * viRim * 1.55;
+            }
+            #include <output_fragment>`
+          );
+        };
         mat.needsUpdate = true;
       });
       ST.templates[id] = m;
