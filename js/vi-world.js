@@ -620,7 +620,11 @@
     night: {
       sunDir: [-0.35, 0.62, 0.70], sunColor: 0x9fb6e8, sunInt: 0.55,
       hemiSky: 0x2a3358, hemiGround: 0x14141c, hemiInt: 0.22,
-      fog: 0x14131f, fogDensity: 0.0034, exposure: 1.42,
+      /* Night fog used to be 0x14131f — essentially black. FogExp2 at 0.0034 puts ~65% of
+         the colour of anything 300 m away into the fog, so from the aerial viewpoints the
+         whole city collapsed into a mass of unlit boxes with no depth at all. A city at
+         night glows: lift the fog toward the sodium/neon haze so distance reads as distance. */
+      fog: 0x241d33, fogDensity: 0.0030, exposure: 1.42,
       horizon: [0.16, 0.14, 0.26], mid: [0.07, 0.07, 0.17], zenith: [0.02, 0.02, 0.07],
       sunGlow: [0.35, 0.42, 0.70], cloudBase: [0.02, 0.02, 0.04], cloudRim: [0.30, 0.36, 0.60],
       stars: 1.0, clouds: 0.7,
