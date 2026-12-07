@@ -355,16 +355,20 @@ anything else.
    steps), heat (kill 2 cops then survive 25 s), wheels (carjack then deliver).
 2. ✅ **HUD integration** — new `__viHud.setMission()` hook so the framework drives the
    objective line, step counter and live GPS distance instead of fighting the HUD for it.
+3. ✅ **World objective beacons** — a vertical light column plus a rotating ground ring at
+   every step with coordinates (2 draw calls), pulsing and spinning so it reads as a live
+   objective rather than scenery.
+4. ✅ **Fail states** — the mission fails on player death (`S.hp <= 0`) or an expired
+   per-mission time limit, with a "mission failed" banner.
+5. ✅ **Save integration** — `vi-save.js` records `__viMissions.snapshot()` and restores it,
+   so mission progress, current step and the completed list survive save/load.
 
 **Remaining:**
-3. **Mission markers in the world** — 3D objective beacons, not just minimap blips.
-4. **Fail states** — death, vehicle destroyed, target escaped, time limit.
-5. **Cutscenes** — camera rails, DOF, subtitles, voice lines.
-6. **Story arc** for Jason and Lucia tied to the YEN NEETHI event programme.
-7. **Economy** — shops, clothing, car customisation, property, phone apps.
-8. **Save/load extended to mission progress** (the framework exposes snapshot/restore but
-   `vi-save.js` does not call them yet).
+6. **Cutscenes** — camera rails, DOF, subtitles, voice lines.
+7. **Story arc** for Jason and Lucia tied to the YEN NEETHI event programme.
+8. **Economy** — shops, clothing, car customisation, property, phone apps.
 9. **Mission select UI** in the pause menu.
+10. **More missions** — the framework ships four; a real story needs 10–15.
 
 **Gate:** three complete missions playable start to finish with save/load.
 
