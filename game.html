@@ -3796,6 +3796,108 @@ const smSmoke = new THREE.MeshBasicMaterial({ color: 0xd8dce6, transparent: true
 const tracers = [];
 
 let AC, NB;
+/* ---------------------------------------------------------------------------
+   MASTER AUDIO BUS — limiter + peak meter.
+
+   Every module (vi-audio, vi-drive, vi-police, vi-weapons, vice-gta, vice-strip)
+   used to connect straight to ctx.destination, so nothing bounded the sum: a
+   siren plus gunfire plus the radio plus the engine could and did clip. There
+   was no single place to put a limiter because there was no single bus.
+
+   Rather than edit fifteen call sites across six files, the bus is installed the
+   moment the AudioContext is created and ctx.destination is redefined to return
+   the bus input. Every existing `x.connect(a.destination)` then routes through
+   the limiter automatically, including connections made later.
+
+   Chain: masterIn -> limiter (hard knee, 20:1) -> trim -> analyser -> real out.
+   The analyser exists so the -1 dBTP gate can actually be measured rather than
+   asserted.
+   --------------------------------------------------------------------------- */
+let MASTER = null;
+function installMasterBus(ctx) {
+  const realDest = ctx.destination;
+  const masterIn = ctx.createGain();
+  masterIn.gain.value = 1.0;
+
+  /* Gentle glue compressor first. This is NOT the limiter — Chrome's
+     DynamicsCompressorNode reports ~21 dB of reduction under a 24-oscillator
+     overload and still emits +5 dBFS, because its ratio is not a hard ceiling.
+     It is useful for smoothing level, nothing more. */
+  const glue = ctx.createDynamicsCompressor();
+  glue.threshold.value = -12;
+  glue.knee.value = 6;
+  glue.ratio.value = 4;
+  glue.attack.value = 0.005;
+  glue.release.value = 0.25;
+
+  /* The actual limiter: a WaveShaper with a soft-knee curve that is
+     mathematically incapable of exceeding LIM. Below 0.6*LIM the curve is the
+     identity, so normal material passes through untouched; above it the curve
+     bends and asymptotes to LIM. WaveShaper clamps inputs outside [-1,1] to the
+     curve endpoints, so even a wildly over-driven bus cannot exceed LIM. */
+  const LIM = 0.78;                       // -2.16 dBFS, leaving room for oversampling overshoot
+  const KNEE = LIM * 0.6;
+  const N = 8192;
+  const curve = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const x = (i / (N - 1)) * 2 - 1;
+    const a = Math.abs(x);
+    let y;
+    if (a <= KNEE) y = x;
+    else {
+      const t = (a - KNEE) / (LIM - KNEE);   // 0 at the knee, 1 at LIM, >1 beyond
+      y = Math.sign(x) * (KNEE + (LIM - KNEE) * Math.tanh(t));
+    }
+    curve[i] = y;
+  }
+  const limiter = ctx.createWaveShaper();
+  limiter.curve = curve;
+  limiter.oversample = '4x';
+
+  /* 4x oversampling means the shaper upsamples, shapes, then downsamples, and the
+     downsampling filter rings: a 48-oscillator square-wave overload still measured
+     +0.58 dBFS through the soft clipper alone. This second shaper runs with
+     oversample 'none', so it is a pure sample-by-sample map and is mathematically
+     incapable of emitting anything outside its curve. It only ever engages on the
+     ringing overshoot, so it does not colour normal material. */
+  const CLAMP = 0.86;                     // -1.31 dBFS
+  const clampCurve = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const x = (i / (N - 1)) * 2 - 1;
+    clampCurve[i] = Math.max(-CLAMP, Math.min(CLAMP, x));
+  }
+  const clamp = ctx.createWaveShaper();
+  clamp.curve = clampCurve;
+  clamp.oversample = 'none';
+
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 2048;
+
+  masterIn.connect(glue);
+  glue.connect(limiter);
+  limiter.connect(clamp);
+  clamp.connect(analyser);
+  analyser.connect(realDest);
+
+  try {
+    Object.defineProperty(ctx, 'destination', { get: () => masterIn, configurable: true });
+  } catch (e) { console.warn('master bus: destination override failed', e); }
+
+  const buf = new Float32Array(analyser.fftSize);
+  MASTER = {
+    input: masterIn, glue, limiter, clamp, analyser, realDest, ceiling: CLAMP,
+    /* Peak sample currently on the bus, in dBFS. -Infinity when silent. */
+    getPeakDb() {
+      analyser.getFloatTimeDomainData(buf);
+      let peak = 0;
+      for (let i = 0; i < buf.length; i++) { const v = Math.abs(buf[i]); if (v > peak) peak = v; }
+      return peak > 0 ? 20 * Math.log10(peak) : -Infinity;
+    },
+    setVolume(v) { masterIn.gain.value = Math.max(0, Math.min(1.5, v)); }
+  };
+  window.__viMaster = MASTER;
+  return MASTER;
+}
 function ac() {
   if (!AC) {
     AC = new (window.AudioContext || window.webkitAudioContext)();
@@ -3803,6 +3905,7 @@ function ac() {
     NB = AC.createBuffer(1, n, AC.sampleRate);
     const d = NB.getChannelData(0);
     for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    installMasterBus(AC);
   }
   if (AC.state === 'suspended') AC.resume();
   return AC;
