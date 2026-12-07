@@ -551,7 +551,18 @@ and camera-shake toggles, hold-vs-toggle options.
    FOV-kick code. Both toggles persist in `localStorage`.
 
 **Remaining:**
-5. **Button remapping UI** and hold-vs-toggle options.
+5. ✅ **Button remapping UI** — new "Key bindings" pane reached from Settings, listing 12
+   actions with the physical key currently driving each; clicking a row captures the next
+   keypress, plus a "Reset to defaults" row. The game read `KeyboardEvent.code` directly in
+   thirteen places, so `KEY_REMAP` translates physical → logical once at the top of the
+   keydown/keyup handlers rather than rewriting every call site. `__viKeyRemap.bind()`
+   disables both any other key bound to that action and the action's default key, so an
+   action never has two live bindings; binding back to the default clears the override.
+   Persisted in localStorage under `vi-keymap`.
+   Two bugs found: `stopPropagation` does not stop other listeners on the same target, so the
+   rebind keypress leaked through to the game (needs `stopImmediatePropagation`); and the
+   `.vi-keys` rows had no flex rules so labels and key names ran together.
+   Evidence: `reports/screenshots/T4-1-keybindings2.png`.
 6. ✅ **Subtitle size** control — normal / large / xl, applied as a `--vi-sub-scale` CSS custom
    property on the HUD root so the subtitle element's own rule still owns the layout.
 7. **Motion-blur toggle** (once motion blur exists).
