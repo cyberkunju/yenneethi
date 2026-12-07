@@ -386,7 +386,16 @@ above 5 cm per stride; hands on grips within 2 cm; 60 FPS with both heroes visib
 5. **Reactions** — flee, cower, call police on gunfire/cars (panic and flinch exist; the
    call-police behaviour does not).
 6. **Crowd LOD to sprites at distance.**
-7. **Ambient life** — birds, dogs, buskers.
+7. ✅ **Ambient life (birds)** — the sky was completely empty. Three flocks of gulls now
+   circle above the bay, the marina and downtown: 84 birds in ONE draw call, with orbit,
+   altitude bob, heading and wing flap all computed in the vertex shader from a per-instance
+   phase (zero CPU per frame). Fog is wired through three's fog chunks so distant birds fade
+   into the haze. Two tuning passes: at scale 0.7–1.25 a bird was a couple of pixels at 40 m
+   and read as dirt on the lens (now 1.4–2.4, a 2.8–4.8 m wingspan — larger than a real gull,
+   deliberately), and the first flock radii (18–70 m) spread them so thin only one was visible
+   in frame (now 12–42 m).
+   Evidence: `reports/screenshots/birds-flock.png`.
+   Still to do: dogs, buskers.
 
 **Gate:** 150+ visible pedestrians at ≥ 50 FPS; no pedestrian walks through a building over
 a 5-minute soak.
