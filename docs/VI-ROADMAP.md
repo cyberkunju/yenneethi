@@ -201,28 +201,34 @@ before trusting a number, and read trends across runs rather than single figures
 
 ---
 
-### T1-2 · World art pass (old P5) — **XL**
-**Why:** buildings are flat-shaded boxes with emissive window grids; storefronts are giant
+### T1-2 · World art pass (old P5) — **IN PROGRESS**
+**Why:** buildings are flat-shaded boxes with emissive window grids; storefronts were giant
 uniform orange rectangles with no depth, trim, mullions or interior. This is the largest
 single visual deficit after shadows.
 
-**What:**
-1. **Modular building kits** from Blender: Art-Deco hotels (South Beach), glass towers
+**Done:**
+1. ✅ **Storefront interior depth** — the shopfront emissive was one bright orange gradient
+   filling the whole bay, so every shop read as a glowing wall. Rebuilt as mostly-dark glass
+   with a ceiling light strip, back-wall shelving with product blocks, human silhouettes,
+   vertical mullions and a transom bar.
+2. ✅ **Storefront canopies + transom trim** — a projecting 0.9 m canopy slab at the top of
+   every 3.8 m podium and a thin band at 2.6 m, both single InstancedMeshes (2 draw calls
+   for the whole city). Gives the shopfront a real edge where it meets the facade.
+3. ✅ **Street furniture** — 196 bollards, 49 trash bins and 49 planters with shrubs, three
+   InstancedMeshes total, placed just inside the curb line. The sidewalks were bare slabs.
+
+**Remaining:**
+4. **Modular building kits** from Blender: Art-Deco hotels (South Beach), glass towers
    (Downtown), Mediterranean houses (Palm Grove), warehouses (Port). Trim sheets, window
    parallax / interior mapping, rooftop clutter (AC units, water tanks, antennas).
-2. **Storefront depth** — recessed shopfronts with mullions, awnings, interior glow and
-   silhouettes behind glass. Kill the flat emissive rectangles.
-3. **Landmarks** — YEN NEETHI stage, Ferris wheel, bridge, marina with yachts, lighthouse.
-4. **Streets** — curbs with gutters, crosswalks, manholes, decals (cracks, oil, puddles),
-   working traffic signals, bus stops, parking meters, trash, newspaper boxes.
-5. **Nature** — grass with variation and instanced clumps, beach sand with footprints,
-   dunes, mangroves, flowering shrubs, proper palm meshes (fronds were fixed in Phase 14;
-   the mesh itself still needs work).
-6. **Water** — ocean with FFT or Gerstner waves, shoreline foam, depth colour, reflections.
-7. **Interiors** — a handful of enterable shops (convenience store, bar, clothing) and the
+5. **Landmarks** — YEN NEETHI stage, Ferris wheel, bridge, marina with yachts, lighthouse.
+6. **Streets** — crosswalks, manholes, decals (cracks, oil, puddles), working traffic
+   signals, bus stops, parking meters, newspaper boxes.
+7. **Nature** — grass with variation and instanced clumps, beach sand with footprints,
+   dunes, mangroves, flowering shrubs, proper palm meshes.
+8. **Water** — ocean with FFT or Gerstner waves, shoreline foam, depth colour, reflections.
+9. **Interiors** — a handful of enterable shops (convenience store, bar, clothing) and the
    stage backstage.
-
-**Where:** new Blender kit + `js/vi-city.js`, `js/vi-world.js`.
 
 **Gate:** each district graded ≥ 4/5 for Materials and Geometry on the `photoreal-scorecard`;
 no box building within 150 m of a road.
