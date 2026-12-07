@@ -3670,7 +3670,8 @@ for (let n = 0; n < 80; n++) {
     g, cx: Math.round(R(-N, N)) * P, cz: Math.round(R(-N, N)) * P,
     t: R(0, 216), s: R(1.2, 2.0) * (Math.random() < 0.5 ? 1 : -1),
     ph: R(0, 6), dead: 0, hp: 100, flinch: 0, panic: 0, fallRoll: 0,
-    ragdoll: false, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, spinZ: 0
+    ragdoll: false, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, spinZ: 0,
+    cross: null, lastCorner: -1
   };
   g.userData.npc = o;
   npcs.push(o);
@@ -3693,6 +3694,43 @@ function ringInto(cx, cz, t, out) {
 }
 const _ringA = [0, 0], _ringB = [0, 0];
 let _simFrame = 0;
+
+/* ---------------------------------------------------------------------------
+   PEDESTRIAN CROSSINGS
+   Every pedestrian used to walk a fixed square ring around one block forever, so
+   nobody ever crossed a street. At each corner there is now a chance to cross to
+   the neighbouring block instead of turning.
+
+   Geometry: a block's ring sits at +-27 m from its centre and blocks are P = 76 m
+   apart, so the gap between two rings is 22 m — 3 m sidewalk, 16 m road, 3 m
+   sidewalk. Corner k is 0=NW, 1=NE, 2=SE, 3=SW, and t = k*54 along the ring.
+   Crossing from corner k of a block lands on the facing corner of the neighbour,
+   which is exactly the straight line across the road.
+   --------------------------------------------------------------------------- */
+const _cornerOf = (cx, cz, k) => [
+  [cx - 27, cz - 27], [cx + 27, cz - 27], [cx + 27, cz + 27], [cx - 27, cz + 27]
+][k];
+function startCrossing(n) {
+  const k = ((Math.round(n.t / 54) % 4) + 4) % 4;
+  const from = _cornerOf(n.cx, n.cz, k);
+  // the two neighbours that share this corner
+  let opts;
+  if (k === 0) opts = [[n.cx, n.cz - P, 3], [n.cx - P, n.cz, 1]];
+  else if (k === 1) opts = [[n.cx, n.cz - P, 2], [n.cx + P, n.cz, 0]];
+  else if (k === 2) opts = [[n.cx, n.cz + P, 1], [n.cx + P, n.cz, 3]];
+  else opts = [[n.cx, n.cz + P, 0], [n.cx - P, n.cz, 2]];
+  const o = opts[(Math.random() * opts.length) | 0];
+  // never walk off the edge of the city
+  if (Math.abs(o[0]) > N * P || Math.abs(o[1]) > N * P) return;
+  const to = _cornerOf(o[0], o[1], o[2]);
+  const dist = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  if (dist < 1) return;
+  n.cross = {
+    x0: from[0], z0: from[1], x1: to[0], z1: to[1],
+    u: 0, speed: Math.abs(n.s) / dist,
+    nx: o[0], nz: o[1], nt: o[2] * 54
+  };
+}
 
 /* ============================================================================
    PLAYER CHARACTER & TWO-HANDED VX-9 TACTICAL SMG + 4x SCOPE
@@ -5695,7 +5733,36 @@ function frame() {
     const pm = n.panic > 0 ? 2.4 : 1;
     n.panic = Math.max(0, (n.panic || 0) - dt);
     n.flinch = Math.max(0, (n.flinch || 0) - dt);
+
+    /* Crossing in progress: walk the straight line across the road, then hand the ped
+       over to the neighbour block's ring at the corner it arrived on. */
+    if (n.cross) {
+      const c = n.cross;
+      c.u += c.speed * pm * dt * (n.flinch > 0 ? 0.25 : 1);
+      if (c.u >= 1) {
+        n.cx = c.nx; n.cz = c.nz; n.t = c.nt;
+        n.lastCorner = Math.round(c.nt / 54);
+        n.cross = null;
+      } else {
+        const u = c.u;
+        g.position.set(c.x0 + (c.x1 - c.x0) * u, 0.15, c.z0 + (c.z1 - c.z0) * u);
+        g.rotation.y = Math.atan2(c.x1 - c.x0, c.z1 - c.z0);
+        g.rotation.x = -n.flinch * 0.65;
+        n.ph += Math.abs(n.s) * pm * dt * 3.1;
+        if (!n.viP && g.visible) pose(g, n.ph, 1, pm > 1 ? 0.85 : 0, false, tm + n.ph, 0);
+        continue;
+      }
+    }
+
     n.t += n.s * pm * dt * (n.flinch > 0 ? 0.25 : 1);
+
+    /* At each corner, decide whether to turn or cross. 22% keeps the streets busy
+       without turning every pedestrian into a jaywalker. */
+    const cornerNow = Math.floor(n.t / 54);
+    if (cornerNow !== n.lastCorner) {
+      n.lastCorner = cornerNow;
+      if (Math.random() < 0.22) startCrossing(n);
+    }
 
     // Zero-alloc ring walk + only update hidden off-screen NPC transforms every 4th frame
     if (g.visible || ((_simFrame + (n.ph | 0)) & 3) === 0) {
