@@ -84,6 +84,15 @@
       else if (/Red/.test(n))   { m.emissive.setHex(0x2a0604); m.emissiveIntensity = 0.5; m.envMapIntensity = 2.4; }
       else if (/White/.test(n)) { m.emissive.setHex(0x1c1a18); m.emissiveIntensity = 0.55; m.envMapIntensity = 2.6; }
       else                      { m.emissive.setHex(0x101012); m.emissiveIntensity = 0.4; m.envMapIntensity = 2.2; }
+    } else if (kind === 'ferris') {
+      /* The wheel is the brightest thing on the beach at night, so the neon rings
+         carry real emissive and the steel picks up the sunset. */
+      if (/Neon2/.test(n))     { m.emissive.setHex(0x30d8ff); m.emissiveIntensity = 6.0; m.envMapIntensity = 1.0; }
+      else if (/Neon/.test(n)) { m.emissive.setHex(0xff30a0); m.emissiveIntensity = 6.0; m.envMapIntensity = 1.0; }
+      else if (/Glass/.test(n)){ m.emissive.setHex(0x2a3a48); m.emissiveIntensity = 1.2; m.envMapIntensity = 2.4; }
+      else if (/White/.test(n)){ m.emissive.setHex(0x22201c); m.emissiveIntensity = 0.7; m.envMapIntensity = 2.8; }
+      else if (/Red/.test(n))  { m.emissive.setHex(0x2a0808); m.emissiveIntensity = 0.6; m.envMapIntensity = 2.4; }
+      else                     { m.emissive.setHex(0x14161a); m.emissiveIntensity = 0.5; m.envMapIntensity = 2.4; }
     } else if (kind === 'marina') {
       /* Moored boats sit against the sunset, so the camera sees their shadow side almost
          exclusively. Without a lift the whole marina is a black silhouette on black water. */
@@ -204,6 +213,117 @@
     stats.failed++;
   }
 
+  /* ---- Ferris wheel -----------------------------------------------------
+     Composite landmark in three parts so the cabins stay upright:
+       ferris-base.glb     legs, hub housing, boarding deck, ticket booth
+       ferris-rotor.glb    two rims, 16 spokes, neon rings, 16 hangers
+       ferris-gondola.glb  one cabin, instanced 16 times
+
+     The wheel is built in Blender's XZ plane, which becomes three.js XY after the
+     Y-up conversion, so the axle runs along Z and the wheel spins about Z. The
+     rotor model carries the hub at y = 26, so it is offset down by that much
+     inside a group placed at hub height — otherwise it orbits the ground. */
+  var FERRIS = { x: -85, z: 300, yaw: 0, hubY: 26.0, radius: 22.0, cabins: 16 };
+  var ferris = { rotor: null, cabins: [], spin: 0.055 };
+
+  function buildFerris(baseGltf, rotorGltf, gondolaGltf) {
+    function prep(root, kind) {
+      root.userData.__noMerge = true;
+      root.traverse(function (o) {
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        o.receiveShadow = true;
+        o.userData.kind = 'bld';
+        o.userData.__noMerge = true;
+        var mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (var i = 0; i < mats.length; i++) tuneMaterial(mats[i], o.name, kind);
+        stats.drawCalls++;
+        var g = o.geometry;
+        stats.tris += g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0);
+      });
+      return root;
+    }
+
+    var base = prep(baseGltf.scene.clone(true), 'ferris');
+    base.position.set(FERRIS.x, 0, FERRIS.z);
+    base.rotation.y = FERRIS.yaw;
+    scene.add(base);
+
+    var rotor = new THREE.Group();
+    rotor.position.set(FERRIS.x, FERRIS.hubY, FERRIS.z);
+    rotor.rotation.y = FERRIS.yaw;
+    var rotorModel = prep(rotorGltf.scene.clone(true), 'ferris');
+    rotorModel.position.y = -FERRIS.hubY;   // spin about the hub, not the ground
+    rotor.add(rotorModel);
+    scene.add(rotor);
+    ferris.rotor = rotor;
+
+    /* Cabins are drawn as InstancedMesh, one per gondola primitive: 16 cabins x 5
+       primitives would otherwise be 80 draw calls for a decoration. Instancing
+       brings that to 5, and because every cabin is upright the per-instance
+       matrix differs only in position, so the per-frame update is 16 matrix
+       composes per primitive. */
+    var cabMeshes = [];
+    gondolaGltf.scene.traverse(function (o) { if (o.isMesh) cabMeshes.push(o); });
+    for (var mi = 0; mi < cabMeshes.length; mi++) {
+      var src = cabMeshes[mi];
+      var mat = src.material.clone();
+      tuneMaterial(mat, src.name || mat.name || '', 'ferris');
+      var im = new THREE.InstancedMesh(src.geometry.clone(), mat, FERRIS.cabins);
+      im.castShadow = true;
+      im.receiveShadow = true;
+      im.frustumCulled = false;
+      im.userData.kind = 'bld';
+      im.userData.__noMerge = true;
+      im.name = 'viFerrisCabin_' + mi;
+      scene.add(im);
+      ferris.cabins.push(im);
+      stats.drawCalls++;
+      var g = src.geometry;
+      stats.tris += (g.index ? g.index.count / 3 : g.attributes.position.count / 3) * FERRIS.cabins;
+    }
+
+    /* Collision footprint for the boarding deck only — the wheel itself is 48 m
+       up and the player walks under it. */
+    var rect = [FERRIS.x - 13, FERRIS.x + 13, FERRIS.z - 5, FERRIS.z + 5];
+    if (typeof cols !== 'undefined' && cols.push) cols.push(rect);
+    if (typeof bldRects !== 'undefined' && bldRects.push) bldRects.push(rect);
+    if (typeof MAPX !== 'undefined' && MAPX.blds) MAPX.blds.push([rect[0], rect[1], rect[2], rect[3], 'bld']);
+
+    stats.landmarks++;
+    placed++;
+    console.log('vi-buildings: ferris wheel at ' + FERRIS.x + ',' + FERRIS.z +
+      ' (' + FERRIS.cabins + ' cabins, ' + FERRIS.radius + ' m radius)');
+  }
+
+  /* Spin the wheel and keep the cabins upright. The cabins ride the rim, so their
+     position is the hub plus the radius vector at the current angle; they are
+     never rotated, which is what makes them hang level. */
+  var ferrisDummy = new THREE.Object3D();
+  var ferrisPrev = window.__viceTick;
+  window.__viceTick = function (dt, tm) {
+    if (ferrisPrev) { try { ferrisPrev(dt, tm); } catch (e) { console.warn(e); } }
+    if (!ferris.rotor) return;
+    ferris.rotor.rotation.z -= dt * ferris.spin;
+    var a0 = ferris.rotor.rotation.z;
+    for (var m = 0; m < ferris.cabins.length; m++) {
+      var im = ferris.cabins[m];
+      for (var i = 0; i < FERRIS.cabins; i++) {
+        var a = a0 + (i / FERRIS.cabins) * Math.PI * 2;
+        ferrisDummy.position.set(
+          FERRIS.x + Math.cos(a) * FERRIS.radius,
+          FERRIS.hubY + Math.sin(a) * FERRIS.radius - 1.75,
+          FERRIS.z
+        );
+        ferrisDummy.rotation.set(0, FERRIS.yaw, 0);
+        ferrisDummy.scale.set(1, 1, 1);
+        ferrisDummy.updateMatrix();
+        im.setMatrixAt(i, ferrisDummy.matrix);
+      }
+      im.instanceMatrix.needsUpdate = true;
+    }
+  };
+
   /* ---- load ------------------------------------------------------------- */
   var all = slots.concat(FIXED);
   var kinds = {};
@@ -232,6 +352,25 @@
       stats.drawCalls + ' draw calls, ' + Math.round(stats.tris) + ' tris' +
       (stats.failed ? ', ' + stats.failed + ' fallback' : '')
     );
+  });
+
+  /* The Ferris wheel is a composite of three GLBs, so it loads separately from the
+     single-GLB landmark path above. */
+  var ferrisParts = {};
+  var ferrisPending = ['base', 'rotor', 'gondola'].map(function (part) {
+    return new Promise(function (resolve) {
+      loader.load(
+        BASE + 'ferris-' + part + '.glb' + V,
+        function (gltf) { ferrisParts[part] = gltf; resolve(part); },
+        undefined,
+        function (err) { console.warn('vi-buildings: ferris-' + part + ' failed', err); resolve(null); }
+      );
+    });
+  });
+  Promise.all(ferrisPending).then(function () {
+    if (ferrisParts.base && ferrisParts.rotor && ferrisParts.gondola) {
+      buildFerris(ferrisParts.base, ferrisParts.rotor, ferrisParts.gondola);
+    }
   });
 
   window.__viBuildings = {
