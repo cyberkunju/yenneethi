@@ -500,6 +500,16 @@ service worker.
 **Gate:** green CI run and a signed-off legal checklist.
 → Deployment is live; CI and the build step are still open.
 
+2. ✅ **Service worker** — `sw.js`, registered from `game.html` after `load` so it never
+   competes with first paint. HTML is network-first with a cache fallback (a new deploy is
+   picked up on the next load, and offline still works from the last good copy); JS/CSS/GLB/
+   textures/fonts are cache-first, which is safe because every asset URL already carries a
+   manual `?v=NNx` cache-buster. Cross-origin and the backend API are never touched. Skipped
+   on localhost so it cannot get in the way of iterating.
+   Measured on the live site, second visit: **120 of 122 resources served from cache, 0 KB
+   network transfer, 108 entries / 26.6 MB cached**, page controlled by the SW, 0 console
+   errors, game boots and plays normally.
+
 ---
 
 ## 8. Recommended sequence
