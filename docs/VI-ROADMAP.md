@@ -451,7 +451,13 @@ bikes, boats. No part damage.
    night. Evidence: `reports/screenshots/skid-final.png`.
 5. **Traffic AI** — lane graph, intersections with signals, lane changes, honking, reaction
    to sirens (pull over), accidents.
-6. **Cockpit camera** with dashboard.
+6. ✅ **Cockpit camera** — fourth camera mode, cycled with C: hood / cockpit. Camera rides
+   just above the roof at the driver's side, looking forward along the car's heading with a
+   little pitch from the mouse; FOV widens with speed (72 base + up to 13 at speed + 9.5 on
+   nitro). The car models have no interior, so a camera at driver eye height sits inside the
+   body shell and renders its back faces — measured: at y = 1.16 the frame was almost entirely
+   car interior. The car is 1.32 m tall, so 1.44 m clears it and still shows the nose below.
+   Evidence: `reports/screenshots/T2-2-hoodcam2.png`.
 
 **Gate:** 10-minute traffic soak without deadlocks; each vehicle class has distinct handling
 telemetry; badges absent.
