@@ -372,25 +372,27 @@ a 5-minute soak.
 bikes, boats. No part damage.
 
 **Done:**
-1. ✅ **Fleet (six of ten)** — `car-sedan.glb` (568 tris), `car-van.glb` (544 tris),
+1. ✅ **Fleet (seven of ten)** — `car-sedan.glb` (568 tris), `car-van.glb` (544 tris),
    `car-pickup.glb` (616 tris), `car-suv.glb` (580 tris, roof rails),
-   `car-hatchback.glb` (556 tris, short with big glass) and `car-bus.glb` (736 tris, 11 m
-   long, 2.5 m wide, window band, two doors per side, destination board), all built to the
-   conventions the car system already expects: `Body_Color` / `Taillight_Glass` /
-   `Glass_Gray` / `Projector_Glass` / `metal_gray` materials and `wheel_fl/fr/rl/rr` nodes,
-   so per-car paint, brake lights, wheel spin and front steering all work unchanged.
-   `makeGLBCar` picks a fleet model 82% of the time and the Ferrari LOD the rest; the hero
-   car is always the Ferrari. Verified 60-65 fleet / 26-31 Ferrari, 12 distinct paint colours.
-   Evidence: `reports/screenshots/fleet-closeup.png`, `fleet-5types.png`, `bus-street2.png`.
-   Two structural fixes this needed: (a) the fleet models have no LOD of their own, so each is
-   wrapped in a `THREE.LOD` with a hide level at 150 m — without it all of them submitted 7
+   `car-hatchback.glb` (556 tris, short with big glass), `car-bus.glb` (736 tris, 11 m long,
+   window band, two doors per side) and `car-taxi.glb` (760 tris, emissive roof sign and
+   checker band), all built to the conventions the car system already expects: `Body_Color` /
+   `Taillight_Glass` / `Glass_Gray` / `Projector_Glass` / `metal_gray` materials and
+   `wheel_fl/fr/rl/rr` nodes, so per-car paint, brake lights, wheel spin and front steering
+   all work unchanged. `makeGLBCar` picks a fleet model 82% of the time and the Ferrari LOD
+   the rest; the hero car is always the Ferrari.
+   Evidence: `reports/screenshots/fleet-closeup.png`, `fleet-5types.png`, `bus-street2.png`,
+   `taxi-street.png`.
+   Three structural fixes this needed: (a) the fleet models have no LOD of their own, so each
+   is wrapped in a `THREE.LOD` with a hide level at 150 m — without it all of them submitted 7
    primitives every frame and draw calls went 250 → 375; (b) `normalizeCarModel` scaled every
    model to 4.4 m, which squashes a bus to car length, so it now takes a per-model target
-   length and `makeGLBCar` sizes the raycast hit box from it.
+   length and `makeGLBCar` sizes the raycast hit box from it; (c) paint came from a shuffled
+   deck, so a taxi could be green — templates can now carry `userData.fixedPaint`.
 
 **Remaining:**
-2. **Fleet (rest)** — taxi, sports, motorbike, boat, each with LODs, interior, working
-   lights, paint variants. No real marques.
+2. **Fleet (rest)** — sports, motorbike, boat, each with LODs, interior, working lights,
+   paint variants. No real marques.
 3. **Part damage** — bumpers, doors, hood detach on hinges; glass shatter; wheel/tyre damage.
 4. ✅ **Skid marks** — was a pool of 140 individual quads sharing one material: up to 140 draw
    calls while drifting, no fade (the map slowly filled with permanent black rectangles), and
