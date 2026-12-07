@@ -232,6 +232,11 @@
       }
       return vm;
     }
+    // Returns 'std' | 'basic' | false.
+    // 'basic' means the surface is effectively self-lit (emissive sign / lit window), so it
+    // can be baked to an unlit vertex-coloured MeshBasicMaterial. That is both visually
+    // correct and lets every such surface in the city collapse into ONE draw call — measured
+    // at 4x CPU throttle, the 82 static chunks cost 46% of the frame.
     function canBakeVC(m) {
       if (!m || m.transparent || m.alphaTest > 0 || m.map || m.alphaMap || m.normalMap || m.roughnessMap || m.metalnessMap || m.emissiveMap || m.aoMap || m.bumpMap) return false;
       // vi-world.js installs its own onBeforeCompile on every PBR material to inject the sun
@@ -239,11 +244,11 @@
       // whole batcher silently stops working (measured: vcBaked 4,977 -> 1,457 and draw calls
       // up ~40%). Only a *foreign* onBeforeCompile is a reason to skip.
       if (m.onBeforeCompile && m.onBeforeCompile.toString().length > 40 && !(m.userData && m.userData.__sunShadowPatched)) return false;
-      if (m.isMeshBasicMaterial) return true;
+      if (m.isMeshBasicMaterial) return 'basic';
       if (m.isMeshStandardMaterial && !m.isMeshPhysicalMaterial) {
         const em = m.emissive;
-        if (em && (em.r + em.g + em.b) > 0.002 && (m.emissiveIntensity || 0) > 0.002) return false;
-        return true;
+        if (em && (em.r + em.g + em.b) > 0.002 && (m.emissiveIntensity || 0) > 0.002) return 'basic';
+        return 'std';
       }
       return false;
     }
@@ -339,7 +344,7 @@
             rawMat.map && rawMat.map.image && rawMat.map.image instanceof HTMLCanvasElement &&
             rawMat.map.image.width <= 512 && rawMat.map.image.height <= 512 &&
             rawMat.map.repeat.x === 1 && rawMat.map.repeat.y === 1 && rawMat.map.offset.x === 0 && rawMat.map.offset.y === 0 &&
-            !(rawMat.onBeforeCompile && rawMat.onBeforeCompile.toString().length > 40)) {
+            !(rawMat.onBeforeCompile && rawMat.onBeforeCompile.toString().length > 40 && !(rawMat.userData && rawMat.userData.__sunShadowPatched))) {
           const entry = texAtlasOk.get(rawMat.map.uuid) || { tex: rawMat.map, ok: true };
           if (entry.ok && !uvsInUnit(g, start, count)) entry.ok = false;
           texAtlasOk.set(rawMat.map.uuid, entry);
@@ -434,9 +439,24 @@
       const s = rawSlices[i];
       const rawMat = s.rawMat;
       let mat = null, bakeCol = null, uvRect = null;
-      if (canBakeVC(rawMat)) {
-        mat = rawMat.isMeshBasicMaterial ? getVCBasicMat(rawMat) : getVCStdMat(rawMat);
-        bakeCol = rawMat.color;
+      const bakeMode = canBakeVC(rawMat);
+      if (bakeMode) {
+        if (bakeMode === 'basic') {
+          // Self-lit surface: bake the colour it actually shows. For an emissive PBR material
+          // that is emissive * intensity, not the albedo, otherwise lit windows and neon signs
+          // would come out dark.
+          mat = getVCBasicMat(rawMat);
+          const em = rawMat.emissive;
+          const emI = rawMat.emissiveIntensity || 0;
+          if (em && (em.r + em.g + em.b) > 0.002 && emI > 0.002) {
+            bakeCol = new THREE.Color(em.r * emI, em.g * emI, em.b * emI);
+          } else {
+            bakeCol = rawMat.color;
+          }
+        } else {
+          mat = getVCStdMat(rawMat);
+          bakeCol = rawMat.color;
+        }
         batchStats.vcBaked++;
       } else if (atlasTex && rawMat.map && atlasRects.has(rawMat.map.uuid)) {
         mat = getAtlasMat(rawMat);
