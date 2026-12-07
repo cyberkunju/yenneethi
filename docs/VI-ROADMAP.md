@@ -216,19 +216,25 @@ single visual deficit after shadows.
    for the whole city). Gives the shopfront a real edge where it meets the facade.
 3. ✅ **Street furniture** — 196 bollards, 49 trash bins and 49 planters with shrubs, three
    InstancedMeshes total, placed just inside the curb line. The sidewalks were bare slabs.
+4. ✅ **Crosswalks, manholes and road stains** — zebra crossings on all four sides of every
+   intersection, manhole covers and oil/water stains, batched into three quad meshes.
+   Note: intersections sit BETWEEN blocks at `(i*P + P/2, j*P + P/2)`, not at block centres.
+5. ✅ **Rooftop clutter** — AC units, water tanks and antennas as three InstancedMeshes, so
+   the skyline has a ragged edge instead of a row of clean boxes.
 
 **Remaining:**
-4. **Modular building kits** from Blender: Art-Deco hotels (South Beach), glass towers
+6. **Modular building kits** from Blender: Art-Deco hotels (South Beach), glass towers
    (Downtown), Mediterranean houses (Palm Grove), warehouses (Port). Trim sheets, window
-   parallax / interior mapping, rooftop clutter (AC units, water tanks, antennas).
-5. **Landmarks** — YEN NEETHI stage, Ferris wheel, bridge, marina with yachts, lighthouse.
-6. **Streets** — crosswalks, manholes, decals (cracks, oil, puddles), working traffic
-   signals, bus stops, parking meters, newspaper boxes.
-7. **Nature** — grass with variation and instanced clumps, beach sand with footprints,
+   parallax / interior mapping. **Blocked: Blender MCP is not running** (addon on disk is
+   outdated, expected protocol 18 — run `uvx mcp-for-blender install-addon`, then re-enable
+   the addon and click Start MCP Server).
+7. **Landmarks** — YEN NEETHI stage, Ferris wheel, bridge, marina with yachts, lighthouse.
+8. **Streets** — working traffic signals, bus stops, parking meters, newspaper boxes.
+9. **Nature** — grass with variation and instanced clumps, beach sand with footprints,
    dunes, mangroves, flowering shrubs, proper palm meshes.
-8. **Water** — ocean with FFT or Gerstner waves, shoreline foam, depth colour, reflections.
-9. **Interiors** — a handful of enterable shops (convenience store, bar, clothing) and the
-   stage backstage.
+10. **Water** — ocean with FFT or Gerstner waves, shoreline foam, depth colour, reflections.
+11. **Interiors** — a handful of enterable shops (convenience store, bar, clothing) and the
+    stage backstage.
 
 **Gate:** each district graded ≥ 4/5 for Materials and Geometry on the `photoreal-scorecard`;
 no box building within 150 m of a road.
