@@ -48,12 +48,10 @@ run('ssh', ['-o', 'ConnectTimeout=20', HOST,
   `sudo -u www-data git -C ${LIVE} pull --ff-only 2>&1 | tail -n 2`], { stdio: 'inherit' });
 
 console.log('[deploy] uploading dist/');
-// tar over ssh: no rsync dependency, and it preserves the tree exactly
-run('ssh', ['-o', 'ConnectTimeout=20', HOST, `rm -rf ${LIVE}/dist.new && mkdir -p ${LIVE}/dist.new`]);
-execFileSync('tar', ['-czf', '-', '-C', DIST, '.'], {
-  stdio: ['ignore', 'pipe', 'inherit'],
-});
-// pipe tar into ssh
+// tar over ssh: no rsync dependency, and it preserves the tree exactly.
+// The staging dir lives under /var/www which is root-owned, so it needs sudo.
+run('ssh', ['-o', 'ConnectTimeout=20', HOST,
+  `sudo rm -rf ${LIVE}/dist.new && sudo mkdir -p ${LIVE}/dist.new && sudo chown "$(id -un):$(id -gn)" ${LIVE}/dist.new`]);
 const { spawnSync } = await import('node:child_process');
 const tar = spawnSync('tar', ['-czf', '-', '-C', DIST, '.'], { maxBuffer: 1024 * 1024 * 512 });
 if (tar.status !== 0) { console.error('[deploy] tar failed'); process.exit(1); }
