@@ -518,7 +518,13 @@ foley, no score.
    still emitting +5 dBFS), so the ceiling is enforced by two WaveShapers. Measured ceiling
    −1.31 dBFS under 24/48/96-oscillator overloads; normal material passes untouched.
    `__viMaster.getPeakDb()` exposes the meter.
-7. **Clothing rustle, door and vehicle interaction foley.**
+7. ✅ **Clothing rustle, door and vehicle interaction foley** — five sounds added to the SFX
+   bank (now 19), all synthesised from the shared noise buffer: `rustle` (band-passed noise
+   with no tonal component so it sits under the footstep; brighter and louder when running),
+   `doorHandle` (mechanical click before the hinge), `seat` (soft thump + foam settle on
+   entry), `gearShift` (two clicks on drive/reverse flip) and `handbrake` (ratchet, rising
+   edge only so holding Space does not machine-gun it). Verified each produces audio between
+   −14.1 and −17.5 dBFS on the master bus.
 
 **Gate:** blind listening review of each district; no clipping; master bus under −1 dBTP.
 → The clipping half is now measured and met. The blind listening review is still open.
