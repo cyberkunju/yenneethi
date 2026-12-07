@@ -33,23 +33,29 @@
 
   /* ---------- 2. Quality Presets (Full graphics retained by default!) ---------- */
   const PRESETS = {
-    ultra:       { post: 'bloom',  msaa: 4, shadowMode: 'high',  drs: 'native', crowd: 'full',   maxPR: 1.5,  minPR: 1.0,  carDist: 210, carFar: 48, carShDist: 56, npcDist: 105, npcShDist: 32, shadowSize: 2048, shadowCad: 1 },
-    high:        { post: 'bloom',  msaa: 0, shadowMode: 'smart', drs: 'auto',   crowd: 'full',   maxPR: 1.25, minPR: 0.85, carDist: 175, carFar: 38, carShDist: 44, npcDist: 92,  npcShDist: 26, shadowSize: 1024, shadowCad: 2 },
-    balanced:    { post: 'bloom',  msaa: 0, shadowMode: 'smart', drs: 'auto',   crowd: 'medium', maxPR: 1.05, minPR: 0.72, carDist: 145, carFar: 30, carShDist: 34, npcDist: 72,  npcShDist: 20, shadowSize: 768,  shadowCad: 3 },
-    performance: { post: 'direct', msaa: 0, shadowMode: 'fast',  drs: 'auto',   crowd: 'light',  maxPR: 1.0,  minPR: 0.62, carDist: 115, carFar: 24, carShDist: 26, npcDist: 55,  npcShDist: 14, shadowSize: 512,  shadowCad: 4 }
+    ultra:       { post: 'bloom',  msaa: 4, shadowMode: 'high',  drs: 'native', crowd: 'full',   maxPR: 1.5,  minPR: 1.0,  carDist: 210, carFar: 48, carShDist: 56, npcDist: 105, npcShDist: 32, shadowSize: 2048, shadowCad: 1, ssao: true },
+    high:        { post: 'bloom',  msaa: 0, shadowMode: 'smart', drs: 'auto',   crowd: 'full',   maxPR: 1.25, minPR: 0.85, carDist: 175, carFar: 38, carShDist: 44, npcDist: 92,  npcShDist: 26, shadowSize: 1024, shadowCad: 2, ssao: true },
+    balanced:    { post: 'bloom',  msaa: 0, shadowMode: 'smart', drs: 'auto',   crowd: 'medium', maxPR: 1.05, minPR: 0.72, carDist: 145, carFar: 30, carShDist: 34, npcDist: 72,  npcShDist: 20, shadowSize: 768,  shadowCad: 3, ssao: false },
+    performance: { post: 'direct', msaa: 0, shadowMode: 'fast',  drs: 'auto',   crowd: 'light',  maxPR: 1.0,  minPR: 0.62, carDist: 115, carFar: 24, carShDist: 26, npcDist: 55,  npcShDist: 14, shadowSize: 512,  shadowCad: 4, ssao: false }
   };
 
   // Boot-time CPU probe. GPU tier alone is not enough: a 4x-throttled phone and a desktop
   // with the same iGPU need very different presets, because draw-call submission and the
-  // shadow pass are CPU-bound. ~3M sqrt iterations takes ~8 ms on a modern desktop core and
-  // ~35 ms at 4x throttle, which separates the two cleanly.
+  // shadow pass are CPU-bound. The probe runs while the page is still parsing and compiling
+  // shaders, so a single reading is badly polluted — take the best of three, which is the
+  // least-contended sample and tracks the real core speed closely.
   let cpuMs = 0;
   try {
-    const t0 = performance.now();
-    let acc = 0;
-    for (let i = 0; i < 3000000; i++) acc += Math.sqrt(i) * 0.5;
-    cpuMs = performance.now() - t0;
-    if (acc < 0) cpuMs = 0;   // keep the loop from being optimised away
+    let best = Infinity;
+    for (let run = 0; run < 3; run++) {
+      const t0 = performance.now();
+      let acc = 0;
+      for (let i = 0; i < 2000000; i++) acc += Math.sqrt(i) * 0.5;
+      const ms = performance.now() - t0;
+      if (acc < 0) best = 0;   // keep the loop from being optimised away
+      if (ms < best) best = ms;
+    }
+    cpuMs = best === Infinity ? 0 : best;
   } catch (e) { cpuMs = 0; }
 
   function resolveAutoPreset() {
@@ -148,6 +154,9 @@
       if (__viWorld.setShadowsEnabled) __viWorld.setShadowsEnabled(EFF.shadowsOn);
       if (__viWorld.setShadowCadence) __viWorld.setShadowCadence(EFF.shadowCadence);
       if (__viWorld.setShadowMapSize) __viWorld.setShadowMapSize(EFF.shadowSize || 1024);
+      // SSAO is a full-screen 8-tap pass; measured at 4x CPU throttle it costs ~9 FPS, so it
+      // only runs on the tiers that can afford it.
+      if (__viWorld.setSSAO) __viWorld.setSSAO(!!P.ssao);
     }
     ren.shadowMap.enabled = EFF.shadowsOn;
     ren.shadowMap.autoUpdate = false;

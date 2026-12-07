@@ -26,6 +26,68 @@
 
   /* ---------- 1. HDR post pipeline (SIGGRAPH 4-Pass Dual Kawase Bloom fused into OutputShader + Adaptive MSAA + Direct-ACES) ---------- */
   let composer = null, bloom = null, outPass = null, postMode = 'bloom', msaaSamples = 2, rawRenderFn = null;
+  let ssaoPass = null, ssaoEnabled = true;
+
+  /* ---------- SSAO ----------
+   * Screen-space ambient occlusion from the scene depth buffer. Reconstructs view-space
+   * position and normal from depth (no derivative extension needed), samples a small
+   * hemisphere, and multiplies the colour by the occlusion term. This is what makes
+   * corners, window recesses and the gap under cars read as solid instead of pasted on.
+   */
+  const SSAOShader = {
+    uniforms: {
+      tDiffuse: { value: null },
+      tDepth: { value: null },
+      uResolution: { value: new THREE.Vector2(1280, 720) },
+      uProjInv: { value: new THREE.Matrix4() },
+      uRadius: { value: 0.75 },
+      uIntensity: { value: 1.9 },
+      uBias: { value: 0.018 },
+      uOn: { value: 1.0 },
+    },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform sampler2D tDiffuse, tDepth;
+      uniform vec2 uResolution;
+      uniform mat4 uProjInv;
+      uniform float uRadius, uIntensity, uBias, uOn;
+      varying vec2 vUv;
+      vec3 viewPos(vec2 uv, float d){
+        vec4 clip = vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+        vec4 v = uProjInv * clip;
+        return v.xyz / v.w;
+      }
+      void main(){
+        vec4 base = texture2D(tDiffuse, vUv);
+        if (uOn < 0.5) { gl_FragColor = base; return; }
+        vec2 texel = 1.0 / uResolution;
+        float d0 = texture2D(tDepth, vUv).x;
+        if (d0 >= 0.9999) { gl_FragColor = base; return; }
+        vec3 p = viewPos(vUv, d0);
+        vec3 pr = viewPos(vUv + vec2(texel.x, 0.0), texture2D(tDepth, vUv + vec2(texel.x, 0.0)).x);
+        vec3 pu = viewPos(vUv + vec2(0.0, texel.y), texture2D(tDepth, vUv + vec2(0.0, texel.y)).x);
+        vec3 n = normalize(cross(pr - p, pu - p));
+        float scale = uRadius / max(0.35, -p.z);
+        vec2 k[8];
+        k[0] = vec2( 0.71,  0.71); k[1] = vec2(-0.71,  0.71);
+        k[2] = vec2( 0.71, -0.71); k[3] = vec2(-0.71, -0.71);
+        k[4] = vec2( 1.00,  0.00); k[5] = vec2(-1.00,  0.00);
+        k[6] = vec2( 0.00,  1.00); k[7] = vec2( 0.00, -1.00);
+        float occ = 0.0;
+        for (int i = 0; i < 8; i++) {
+          vec2 uv2 = vUv + k[i] * scale * texel * 24.0;
+          float d2 = texture2D(tDepth, uv2).x;
+          if (d2 >= 0.9999) continue;
+          vec3 q = viewPos(uv2, d2);
+          vec3 v = q - p;
+          float len = length(v);
+          if (len < 1e-4) continue;
+          occ += max(0.0, dot(n, v / len) - uBias) * (1.0 / (1.0 + len * len * 0.35));
+        }
+        float ao = 1.0 - clamp(occ * uIntensity * 0.5, 0.0, 0.85);
+        gl_FragColor = vec4(base.rgb * ao, base.a);
+      }`,
+  };
   const OutputShader = {
     uniforms: {
       tDiffuse: { value: null }, tBloom: { value: null }, bloomStrength: { value: 0.62 },
@@ -200,6 +262,7 @@
     composer.setSize(innerWidth, innerHeight);
     if (bloom) bloom.setSize(Math.max(128, (innerWidth * pr) | 0), Math.max(128, (innerHeight * pr) | 0));
     if (outPass) outPass.uniforms.resolution.value.set(innerWidth * pr, innerHeight * pr);
+    if (ssaoPass) ssaoPass.uniforms.uResolution.value.set(innerWidth * pr, innerHeight * pr);
   }
   function setPostMode(mode) {
     postMode = (mode === 'direct' || mode === 'grade' || mode === 'bloom') ? mode : 'bloom';
@@ -236,13 +299,41 @@
       const dbgExt = glCtx && glCtx.getExtension ? glCtx.getExtension('WEBGL_debug_renderer_info') : null;
       const gStr = (dbgExt ? glCtx.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL) : '') || '';
       const isMobileDev = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-      const useMSAA = isGL2 && THREE.WebGLMultisampleRenderTarget && !isMobileDev && /NVIDIA|GeForce|RTX|GTX|Radeon RX|Radeon Pro|Intel Arc|Apple M[1-9]/i.test(gStr);
+      // MSAA is dropped in favour of a depth texture: SSAO needs the depth buffer, and
+      // WebGLMultisampleRenderTarget cannot expose one. SSAO + bloom reads far better than
+      // MSAA + bloom, and the bloom already softens edges.
+      // The depth texture is only attached on desktop-class devices: it forces a depth
+      // resolve every frame, and mobile / 4x-throttled profiles run the presets that disable
+      // SSAO anyway, so they should not pay for it.
+      const useMSAA = false;
+      const wantDepth = !isMobileDev;
+      const depthTex = wantDepth ? new THREE.DepthTexture(sz.x, sz.y) : null;
+      if (depthTex) {
+        depthTex.type = THREE.UnsignedIntType || THREE.UnsignedShortType;
+        depthTex.minFilter = THREE.NearestFilter;
+        depthTex.magFilter = THREE.NearestFilter;
+      }
       const opts = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat, type: THREE.HalfFloatType };
+      if (depthTex) opts.depthTexture = depthTex;
       let rt;
       if (useMSAA) { rt = new THREE.WebGLMultisampleRenderTarget(sz.x, sz.y, opts); rt.samples = 4; }
       else rt = new THREE.WebGLRenderTarget(sz.x, sz.y, opts);
       composer = new THREE.EffectComposer(ren, rt);
+      // EffectComposer clones renderTarget1 into renderTarget2, and the clone shares the same
+      // depthTexture object. Sampling that depth in the SSAO pass while writing into the
+      // clone is a framebuffer feedback loop (GL_INVALID_OPERATION). Detach it from the clone
+      // and make the RenderPass write into rt1, which is the one that owns the depth texture.
+      if (composer.renderTarget2) composer.renderTarget2.depthTexture = null;
+      composer.writeBuffer = composer.renderTarget2;
+      composer.readBuffer = composer.renderTarget1;
       composer.addPass(new THREE.RenderPass(scene, cam));
+      // SSAO sits between the scene and the bloom so the bloom picks up the darkened creases.
+      ssaoPass = new THREE.ShaderPass(SSAOShader);
+      if (depthTex) ssaoPass.uniforms.tDepth.value = depthTex;
+      ssaoPass.uniforms.uResolution.value.set(sz.x, sz.y);
+      ssaoPass.enabled = !!depthTex;
+      ssaoEnabled = !!depthTex;
+      composer.addPass(ssaoPass);
       bloom = createDualKawaseBloom(sz.x, sz.y);
       composer.addPass(bloom);
       outPass = new THREE.ShaderPass(OutputShader);
@@ -255,7 +346,17 @@
       const raw = ren.render.bind(ren); rawRenderFn = raw; let inside = false;
       ren.render = function (s, c) {
         if (window.__viPerf && window.__viPerf.beforeRender) window.__viPerf.beforeRender(s, c);
-        if (s === scene && c === cam && !inside && composer && postMode !== 'direct') { inside = true; try { renderSunShadow(); composer.render(); } finally { inside = false; } }
+        if (s === scene && c === cam && !inside && composer && postMode !== 'direct') {
+          inside = true;
+          try {
+            if (ssaoPass) {
+              ssaoPass.uniforms.uProjInv.value.copy(cam.projectionMatrix).invert();
+              ssaoPass.uniforms.uOn.value = ssaoEnabled ? 1 : 0;
+            }
+            renderSunShadow();
+            composer.render();
+          } finally { inside = false; }
+        }
         else raw(s, c);
         if (window.__viPerf && window.__viPerf.afterRender) window.__viPerf.afterRender();
       };
@@ -298,8 +399,19 @@
   let shadowCadence = 1;
   let _shadowLastX = 1e9, _shadowLastZ = 1e9;
 
-  function setShadowsEnabled(on) {
-    shadowEnabled = !!on;
+  function setSSAO(on) {
+    ssaoEnabled = !!on;
+    if (ssaoPass) {
+      ssaoPass.uniforms.uOn.value = ssaoEnabled ? 1 : 0;
+      // Disabling the pass entirely (not just its uniform) skips a full-screen texture
+      // fetch + write, which is worth several FPS on the 4x-throttled profile.
+      // NOTE: rebuilding the composer targets to drop the depth texture was tried and
+      // thrashed badly (3 FPS, 3.6 s frames) — do not re-attempt without a fresh design.
+      ssaoPass.enabled = ssaoEnabled;
+    }
+  }
+  function isSSAO() { return ssaoEnabled; }
+  function setShadowsEnabled(on) {    shadowEnabled = !!on;
     shadowUniforms.uSunShadowOn.value = on ? 1 : 0;
     if (!on) { _shadowFrame = 0; }
   }
@@ -946,5 +1058,5 @@
       }
     } catch (e) { console.warn('vi world', e); }
   };
-  window.__viWorld = { composer, bloom, outPass, skyMat, roadMat, setPostMode, setMSAA, sizeComposer, getPostMode: () => postMode, setExposure: v => outPass && (outPass.uniforms.exposure.value = v), setShadowsEnabled, setShadowCadence, setShadowMapSize, getShadowCadence: () => shadowCadence, isShadowsEnabled: () => shadowEnabled, shadowRT, setTimeOfDay, getTimeOfDay, TOD, setRain, isRaining };
+  window.__viWorld = { composer, bloom, outPass, skyMat, roadMat, setPostMode, setMSAA, sizeComposer, getPostMode: () => postMode, setExposure: v => outPass && (outPass.uniforms.exposure.value = v), setShadowsEnabled, setShadowCadence, setShadowMapSize, getShadowCadence: () => shadowCadence, isShadowsEnabled: () => shadowEnabled, shadowRT, setTimeOfDay, getTimeOfDay, TOD, setRain, isRaining, setSSAO, isSSAO };
 })();
