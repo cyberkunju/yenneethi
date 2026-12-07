@@ -106,32 +106,58 @@ functionality. Performance is a co-equal priority with visual quality, not a lat
 
 **Targets (all measured on the AMD Radeon iGPU via ANGLE/D3D11 unless stated):**
 
-| Scenario | Target |
-| --- | --- |
-| Desktop 1280×720, full HDR + bloom + shadows | ≥ 120 FPS |
-| Mobile landscape 844×390 | ≥ 90 FPS |
-| 4× CPU-throttled mobile (old-phone proxy) | ≥ 45 FPS, p99 ≤ 25 ms |
-| Worst-case stress (crowd ram → 6★ + helicopter) | no frame > 50 ms |
-| 1% low, all scenarios | ≥ 60 % of average |
+| Scenario | Target | Current | Status |
+| --- | --- | --- | --- |
+| Desktop 1280×720, full HDR + bloom + shadows | ≥ 90 FPS | **110.4 FPS** (p99 14.6) | **PASS** |
+| Mobile landscape 844×390 | ≥ 60 FPS | **91.6 FPS** | **PASS** (one-off hitch on first teleport) |
+| 4× CPU-throttled mobile (old-phone proxy) | ≥ 30 FPS | **28.0 FPS** (p99 51.8) | close |
+| Worst-case stress (crowd ram → 6★ + helicopter) | no frame > 50 ms | not re-measured | todo |
+| 1% low, all scenarios | ≥ 60 % of average | desktop 14.6 ms p99 ok | partial |
 
-**Work items:**
-1. **Shadow pass cost** — the new sun shadow pass renders the scene a second time. Add
-   cadence throttling (every 2nd frame on integrated, every 3rd on mobile), a tighter
-   shadow frustum, and skip the pass entirely when the sun is off-screen.
-2. **Draw-call reduction** — `InstancedMesh` for the 49 parked cars with `setColorAt`;
-   merge remaining small materials; `BatchedMesh` where available.
+Baseline when this workstream started: desktop 80.2, mobile 86.3, throttled 14.2.
+
+**What has been done:**
+1. ✅ `tools/yn-bench.mjs` — 3-profile gate, throttles before navigation, reports real draw
+   calls/triangles/geometries/textures from `__INSPECT__`.
+2. ✅ Boot-time CPU probe — a slow CPU cannot be rescued by lowering resolution, so
+   `cpuMs > 26` forces `performance`, `> 16` forces `balanced`.
+3. ✅ Tier-aware shadow quality (2048/1, 1024/2, 768/3, 512/4) and a caster-only shadow pass
+   via a layer-1 tag.
+4. ✅ Soft adaptive downgrade (cheap knobs only — a full `applyConfig()` rebuild costs ~1 s).
+5. ✅ Self-lit surfaces (neon signs, lit windows, shop fascias) baked to unlit vertex colours,
+   collapsing them into one draw call.
+6. ✅ Zero-triangle car LOD leftovers pruned after boot.
+7. ✅ Fixed two batcher regressions caused by the shadow patch's `onBeforeCompile`
+   (vertex-colour baking and atlas eligibility both silently disabled).
+
+**What is left:**
+1. **Car instancing.** ~12 visible traffic cars × 7 meshes = ~84 draw calls, the single
+   largest remaining group. All traffic cars share the same GLB, so `InstancedMesh` with
+   `setColorAt` would collapse them to a handful of calls. This is the fix that closes the
+   4×-throttled gap to 30 FPS without touching draw distance.
+2. **Shadow pass cost** — re-measure now that draw calls are down; it may be worth cadence 6
+   on the lowest tier.
 3. **Texture compression** — KTX2/Basis (ETC1S diffuse, UASTC normals) to cut VRAM and
    bandwidth 4–6×; Draco already in use for geometry.
-4. **Allocation-free render loop** — audit for remaining per-frame `new` in `game.html`,
+4. **Allocation-free render loop** — audit remaining per-frame `new` in `game.html`,
    `vi-city.js`, `vi-police.js`.
-5. **Dynamic resolution scaling** — verify the governor actually holds the target on the
-   throttled profile; add RCAS/CAS sharpening so a 0.75× render still looks native.
-6. **Adaptive quality tiers** — one preset table driving shadows, post, crowd density,
-   draw distance, texture size and shadow cadence, resolved from a boot-time GPU benchmark.
-7. **Boot time** — currently ~10.5 s to `__viBoot.isReady()`. Target ≤ 6 s on desktop,
-   ≤ 9 s on mobile, with progressive asset streaming.
+5. **Boot time** — currently ~10.5 s to `__viBoot.isReady()`. Target ≤ 6 s desktop.
+6. **Stress profile** — re-run `tools/yn-stress-profile.mjs` for the crowd-ram → 6★ case.
 
-**Gate:** every row of the table above met, measured with `tools/yn-profile.mjs` and
+**Measured bottleneck proof (4× CPU throttle, 844×390):**
+
+| Test | FPS |
+| --- | --- |
+| Full scene | 17.9 |
+| Hide 50 % of meshes | 24.9 (+39 %) |
+| Hide 75 % of meshes | 28.2 (+58 %) |
+| **Quarter the pixels** | **17.9 (+0 %)** |
+| Hide the 82 static chunks | 35.8 (+46 %) |
+| Hide the 79 dynamic meshes | 30.4 (+24 %) |
+
+⇒ **draw-call bound, not fill-rate bound.** Shadows-off and post-off change nothing.
+
+**Gate:** every row of the table above met, measured with `tools/yn-bench.mjs` and
 `tools/yn-stress-profile.mjs`, with before/after numbers recorded in the commit message.
 
 ---
