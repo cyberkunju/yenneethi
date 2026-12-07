@@ -378,11 +378,12 @@
    */
   const SHADOW_SPAN = 54;
   let SHADOW_SIZE = 1024;
+  let shadowSpan = SHADOW_SPAN;
   const shadowRT = new THREE.WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, {
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
     format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
   });
-  const shadowCam = new THREE.OrthographicCamera(-SHADOW_SPAN, SHADOW_SPAN, SHADOW_SPAN, -SHADOW_SPAN, 1, 400);
+  const shadowCam = new THREE.OrthographicCamera(-shadowSpan, shadowSpan, shadowSpan, -shadowSpan, 1, 400);
   shadowCam.layers.set(1);   // only meshes tagged as casters (see sweepShadowMaterials)
   const shadowDepthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   const shadowMatrix = new THREE.Matrix4();
@@ -417,6 +418,15 @@
   }
   function setShadowCadence(n) {
     shadowCadence = Math.max(1, Math.min(6, n | 0));
+  }
+  // A tighter shadow frustum culls more casters AND raises shadow resolution per metre, so
+  // it is a pure win on weak hardware where the shadow pass is a large share of the frame.
+  function setShadowSpan(span) {
+    const s = Math.max(20, Math.min(90, span | 0));
+    if (s === shadowSpan) return;
+    shadowSpan = s;
+    Object.assign(shadowCam, { left: -s, right: s, top: s, bottom: -s });
+    shadowCam.updateProjectionMatrix();
   }
   // Re-allocating the depth target is expensive, so only do it when the size actually changes.
   function setShadowMapSize(size) {
@@ -1140,5 +1150,5 @@ vec3 gerstner(vec2 p, vec2 dir, float steep, float wl, float spd, float t) {
       }
     } catch (e) { console.warn('vi world', e); }
   };
-  window.__viWorld = { composer, bloom, outPass, skyMat, roadMat, setPostMode, setMSAA, sizeComposer, getPostMode: () => postMode, setExposure: v => outPass && (outPass.uniforms.exposure.value = v), setShadowsEnabled, setShadowCadence, setShadowMapSize, getShadowCadence: () => shadowCadence, isShadowsEnabled: () => shadowEnabled, shadowRT, setTimeOfDay, getTimeOfDay, TOD, setRain, isRaining, setSSAO, isSSAO };
+  window.__viWorld = { composer, bloom, outPass, skyMat, roadMat, setPostMode, setMSAA, sizeComposer, getPostMode: () => postMode, setExposure: v => outPass && (outPass.uniforms.exposure.value = v), setShadowsEnabled, setShadowCadence, setShadowMapSize, getShadowCadence: () => shadowCadence, isShadowsEnabled: () => shadowEnabled, shadowRT, setTimeOfDay, getTimeOfDay, TOD, setRain, isRaining, setSSAO, isSSAO, setShadowSpan };
 })();
