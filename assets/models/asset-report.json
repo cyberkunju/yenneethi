@@ -1,57 +1,37 @@
 {
   "tool": "optimize-asset",
-  "input": "D:\\dshcreative\\assets\\raw\\marina.glb",
-  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\marina.glb",
+  "input": "D:\\dshcreative\\assets\\raw\\news-box.glb",
+  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\news-box.glb",
   "mode": "webp",
-  "startedAt": "2026-12-07T16:16:28.216Z",
+  "startedAt": "2026-12-07T16:20:33.107Z",
   "before": {
-    "file": "D:\\dshcreative\\assets\\raw\\marina.glb",
-    "bytes": 80900,
-    "mb": 0.08,
-    "triangles": 1380,
-    "vertices": 2748,
-    "drawCalls": 8,
-    "meshes": 8,
-    "nodes": 8,
+    "file": "D:\\dshcreative\\assets\\raw\\news-box.glb",
+    "bytes": 6720,
+    "mb": 0.01,
+    "triangles": 60,
+    "vertices": 120,
+    "drawCalls": 4,
+    "meshes": 4,
+    "nodes": 4,
     "scenes": 1,
     "materials": [
       {
-        "name": "MY_Canvas",
+        "name": "SF_Blue",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MY_Deck",
+        "name": "SF_Dark",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MY_Glass",
+        "name": "SF_Glass",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MY_Hull",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "MY_Hull2",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "MY_Light",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "MY_Pile",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "MY_Trim",
+        "name": "SF_Steel",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       }
@@ -64,53 +44,33 @@
     ]
   },
   "after": {
-    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\marina.glb",
-    "bytes": 11536,
-    "mb": 0.01,
-    "triangles": 1380,
-    "vertices": 2748,
-    "drawCalls": 8,
-    "meshes": 8,
-    "nodes": 8,
+    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\news-box.glb",
+    "bytes": 4352,
+    "mb": 0,
+    "triangles": 60,
+    "vertices": 120,
+    "drawCalls": 4,
+    "meshes": 4,
+    "nodes": 4,
     "scenes": 1,
     "materials": [
       {
-        "name": "MY_Canvas",
+        "name": "SF_Blue",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MY_Deck",
+        "name": "SF_Dark",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MY_Glass",
+        "name": "SF_Glass",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
       {
-        "name": "MY_Hull",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "MY_Hull2",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "MY_Light",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "MY_Pile",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "MY_Trim",
+        "name": "SF_Steel",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       }
@@ -123,7 +83,7 @@
       "KHR_materials_emissive_strength"
     ]
   },
-  "cliOutput": "❯ dedup\r\n✔ dedup                5ms\r\n❯ instance\r\n✔ instance             1ms\r\n❯ flatten\r\n✔ flatten              1ms\r\n❯ join\r\n✔ join                 4ms\r\n❯ weld\r\n✔ weld                 6ms\r\n❯ simplify\r\n✔ simplify             5ms\r\n❯ resample\r\n✔ resample             0ms\r\n❯ prune\r\n✔ prune                1ms\r\n❯ sparse\r\n✔ sparse               2ms\r\n❯ textureCompress\r\n✔ textureCompress      0ms\r\n❯ draco\r\n✔ draco                7ms\r\n\ninfo: marina.glb (80.9 KB) → marina.glb (11.54 KB)",
+  "cliOutput": "❯ dedup\r\n✔ dedup                3ms\r\n❯ instance\r\n✔ instance             1ms\r\n❯ flatten\r\n✔ flatten              1ms\r\n❯ join\r\n✔ join                 2ms\r\n❯ weld\r\n✔ weld                 1ms\r\n❯ simplify\r\n✔ simplify             2ms\r\n❯ resample\r\n✔ resample             0ms\r\n❯ prune\r\n✔ prune                1ms\r\n❯ sparse\r\n✔ sparse               0ms\r\n❯ textureCompress\r\n✔ textureCompress      0ms\r\n❯ draco\r\n✔ draco                1ms\r\n\ninfo: news-box.glb (6.72 KB) → news-box.glb (4.35 KB)",
   "gates": {
     "fileSize": true,
     "textures": true,
@@ -131,6 +91,6 @@
     "drawCalls": true
   },
   "pass": true,
-  "savedPct": 85.7,
+  "savedPct": 35.2,
   "gateIssues": []
 }
