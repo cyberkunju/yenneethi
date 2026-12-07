@@ -76,7 +76,9 @@
       heroCar: (typeof heroCar !== 'undefined' && heroCar)
         ? [+heroCar.g.position.x.toFixed(2), +heroCar.g.position.z.toFixed(2), +heroCar.g.rotation.y.toFixed(3)]
         : null,
-      found: window.__viHud && __viHud.getProgress ? __viHud.getProgress().found : []
+      found: window.__viHud && __viHud.getProgress ? __viHud.getProgress().found : [],
+      // mission framework progress (current mission + step + completed list)
+      mission: window.__viMissions && __viMissions.snapshot ? __viMissions.snapshot() : null
     };
   }
 
@@ -118,6 +120,11 @@
       if (UI.score) UI.score.textContent = S.score.toLocaleString();
     }
     if (typeof updateStars === 'function') updateStars();
+
+    // Restore mission framework progress (current mission, step, completed list)
+    if (window.__viMissions && __viMissions.restore && data.mission) {
+      try { __viMissions.restore(data.mission); } catch (e) { console.warn('mission restore', e); }
+    }
 
     // Restore cash cleanly (direct state set, never lagging behind animated odometer)
     if (window.__viceGame && typeof __viceGame.setCash === 'function') {

@@ -70,6 +70,55 @@
 
   function defById(id) { for (const m of MISSIONS) if (m.id === id) return m; return null; }
 
+  /* ---------- world objective beacon ----------
+   * Minimap blips are not enough: the player needs something to drive toward in the 3D
+   * world. A vertical light column plus a rotating ground ring, built once and moved to
+   * whichever step is active. Two draw calls total.
+   */
+  let beacon = null, beaconRing = null, beaconT = 0;
+  function ensureBeacon() {
+    if (beacon) return;
+    try {
+      const T = eval('THREE'), SC = eval('scene');
+      const colGeo = new T.CylinderGeometry(1.1, 1.1, 26, 12, 1, true);
+      const colMat = new T.MeshBasicMaterial({
+        color: 0xffd23d, transparent: true, opacity: 0.20,
+        side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending, fog: false,
+      });
+      beacon = new T.Mesh(colGeo, colMat);
+      beacon.renderOrder = 3;
+      const ringGeo = new T.RingGeometry(1.5, 2.1, 28);
+      ringGeo.rotateX(-Math.PI / 2);
+      const ringMat = new T.MeshBasicMaterial({
+        color: 0xffd23d, transparent: true, opacity: 0.75,
+        side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending, fog: false,
+      });
+      beaconRing = new T.Mesh(ringGeo, ringMat);
+      beaconRing.renderOrder = 3;
+      beacon.visible = beaconRing.visible = false;
+      SC.add(beacon, beaconRing);
+    } catch (e) { beacon = null; }
+  }
+  function placeBeacon(x, z) {
+    ensureBeacon();
+    if (!beacon) return;
+    beacon.position.set(x, 13, z);
+    beaconRing.position.set(x, 0.2, z);
+    beacon.visible = beaconRing.visible = true;
+  }
+  function hideBeacon() {
+    if (beacon) beacon.visible = false;
+    if (beaconRing) beaconRing.visible = false;
+  }
+  function tickBeacon(dt) {
+    if (!beacon || !beacon.visible) return;
+    beaconT += dt;
+    beaconRing.rotation.y = beaconT * 1.6;
+    const pulse = 0.16 + Math.sin(beaconT * 3.2) * 0.07;
+    beacon.material.opacity = pulse;
+    beaconRing.material.opacity = 0.55 + Math.sin(beaconT * 3.2) * 0.25;
+  }
+
   function hudLine() {
     if (!cur) return;
     const H = HUD(); if (!H) return;
@@ -78,6 +127,7 @@
     // The HUD owns the objective line and recomputes the GPS distance itself, so drive it
     // through setMission rather than calling objective() (which it would overwrite).
     const target = (st.x != null && st.z != null) ? { x: st.x, z: st.z, name: st.desc } : null;
+    if (target) placeBeacon(st.x, st.z); else hideBeacon();
     if (H.setMission) H.setMission({ title: cur.def.title, desc: `${st.desc}  ·  ${cur.step + 1}/${total}`, reward: cur.def.reward, target });
     else H.objective(cur.def.title, `${st.desc}  ·  ${cur.step + 1}/${total}`, (cur.step + (cur.progress || 0)) / total, true);
   }
@@ -110,6 +160,7 @@
       if (H) H.banner('mission failed', cur.def.title);
     }
     if (H && H.setMission) H.setMission(null);
+    hideBeacon();
     cur = null;
   }
 
@@ -162,6 +213,12 @@
 
   function tick() {
     if (!cur) return;
+    // ---- fail states ----
+    try {
+      const st0 = eval('S');
+      if (st0.hp <= 0) { finish(false); return; }
+      if (cur.def.timeLimit && (performance.now() - cur.t0) / 1000 > cur.def.timeLimit) { finish(false); return; }
+    } catch (e) {}
     const st = cur.def.steps[cur.step];
     if (!st) return;
     let done = false;
@@ -194,6 +251,7 @@
     if (prev) { try { prev(dt, tt); } catch (e) { console.warn(e); } }
     try {
       acc += dt;
+      tickBeacon(dt);
       if (acc < 0.1) return;   // 10 Hz is plenty for objective checks
       acc = 0;
       tick();
