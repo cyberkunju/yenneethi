@@ -2276,6 +2276,11 @@ function normalizeCarModel(model, ref, targetLen) {
   const ctr = new THREE.Vector3(); norm.getCenter(ctr);
   model.position.x -= ctr.x; model.position.z -= ctr.z;
   model.position.y -= norm.min.y;
+  /* Record the real post-normalisation size. The raycast hit box used to be derived by
+     scaling the 4.45 m Ferrari box by carLen/4.45 in ALL THREE axes, which gave the 11 m
+     bus a 5.07 m wide, 3.26 m tall box around a 2.46 x 2.54 m body. */
+  const nsize = new THREE.Vector3(); norm.getSize(nsize);
+  model.userData.carSize = [nsize.x, nsize.y, nsize.z];
   model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
   upgradeCarMaterials(model);
   model.updateMatrixWorld(true);
@@ -2393,11 +2398,13 @@ function makeGLBCar(spec) {
   const isHeroSpec = !!spec; spec = spec || { name: 'FERRARI 599', color: 0xd91e3a, maxSpd: R(33, 37), accel: R(16.5, 18.5), steer: R(2.25, 2.45), style: 0 };
   const g = new THREE.Group();
   let carLen = 4.45;   // drives the raycast hit box; a bus needs a much longer one
+  let carSize = null;  // [w, h, l] of the chosen template, if it recorded one
   // public cars: mostly the authored fleet, occasionally the Ferrari LOD so a sports
   // car still turns up; the hero always keeps full detail
   if (!isHeroSpec && CAR_FLEET.length && Math.random() < 0.82) {
     const tpl = CAR_FLEET[(Math.random() * CAR_FLEET.length) | 0];
     carLen = tpl.userData.carLen || 4.45;
+    carSize = tpl.userData.carSize || null;
     if (tpl.userData.fixedPaint) g.userData.__fixedPaint = tpl.userData.fixedPaint;
     /* Wrap the fleet car in a LOD with a single level plus a hide level. The models are
        only ~570 tris so this is not about triangles — it is about draw calls: each fleet
@@ -2465,22 +2472,31 @@ function makeGLBCar(spec) {
   const wheelL = new THREE.Object3D(); wheelL.position.set(0.145, 0.03, 0.02); steerPivot.add(wheelL);
   const wheelR = new THREE.Object3D(); wheelR.position.set(-0.145, 0.03, 0.02); steerPivot.add(wheelR);
   const doorPivot = new THREE.Group(); doorPivot.position.set(0.91, 0.5, 0.5); g.add(doorPivot);
-  // Exact Ferrari 458 Spider triple center-mounted exhaust tips in rear diffuser
+  // Exhaust plumes. These were hardcoded to the Ferrari's rear diffuser (-2.14 m), which
+  // put the flames in the middle of an 11 m bus. Scale with the actual car.
   const exhaustTips = [-0.115, 0, 0.115];
-  const nitroFlames = makeExhaustPlumes(g, exhaustTips, 0.285, -2.14);
+  const exZ = -carLen * 0.48;
+  const exY = carSize ? carSize[1] * 0.22 : 0.285;
+  const nitroFlames = makeExhaustPlumes(g, exhaustTips, exY, exZ);
   // 12-triangle invisible raycast hitbox proxy (4,800x faster than brute-force raycasting 57K Ferrari tris!)
   g.traverse(o => { if (o.isMesh) o.raycast = () => {}; });
+  /* Hit box from the model's real dimensions when we have them, so a bus gets a bus-shaped
+     box instead of a car box scaled up in every axis. */
+  const hbW = carSize ? carSize[0] : 2.05;
+  const hbH = carSize ? carSize[1] : 1.32;
+  const hbL = carSize ? carSize[2] : 4.45;
   const hitBox = new THREE.Mesh(
-    Math.abs(carLen - 4.45) < 0.01 ? CAR_HIT_GEO
-      : new THREE.BoxGeometry(2.05 * carLen / 4.45, 1.32 * carLen / 4.45, carLen),
+    (Math.abs(hbW - 2.05) < 0.01 && Math.abs(hbH - 1.32) < 0.01 && Math.abs(hbL - 4.45) < 0.01)
+      ? CAR_HIT_GEO
+      : new THREE.BoxGeometry(hbW, hbH, hbL),
     CAR_HIT_MAT);
-  hitBox.position.set(0, 0.72 * carLen / 4.45, 0);
+  hitBox.position.set(0, hbH * 0.5, 0);
   hitBox.userData.kind = 'car';
   g.add(hitBox);
   g.userData.kind = 'car'; targets.push(hitBox); scene.add(g);
   const carObj = { g, spec, hitBox,
     seatSocket, steerPivot, wheelL, wheelR, doorPivot,
-    wheelSteerPivots, wheelSpinMeshes, hlMeshes: [], tlMeshes: [], revMeshes: [], nitroFlames, exhaustTips, exhaustPos: { y: 0.285, z: -2.14 },
+    wheelSteerPivots, wheelSpinMeshes, hlMeshes: [], tlMeshes: [], revMeshes: [], nitroFlames, exhaustTips, exhaustPos: { y: exY, z: exZ },
     doorOpen: 0, steerAng: 0, spd: 0, vx: 0, vz: 0, nitro: 100,
     isTraffic: false, hijacked: false, ax: 0, dir: 1, off: 0, pos: 0, baseSpd: 9, spinDir: -1, steerAxis: 'y', tailMat };
   hitBox.userData.car = carObj; g.userData.car = carObj; allCars.push(carObj);

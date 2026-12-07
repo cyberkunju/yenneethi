@@ -1,18 +1,18 @@
 {
   "tool": "optimize-asset",
-  "input": "D:\\dshcreative\\assets\\raw\\car-taxi.glb",
-  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\car-taxi.glb",
+  "input": "D:\\dshcreative\\assets\\raw\\car-bus.glb",
+  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\car-bus.glb",
   "mode": "webp",
-  "startedAt": "2026-12-07T18:31:53.167Z",
+  "startedAt": "2026-12-07T20:05:23.002Z",
   "before": {
-    "file": "D:\\dshcreative\\assets\\raw\\car-taxi.glb",
-    "bytes": 47480,
-    "mb": 0.05,
-    "triangles": 760,
-    "vertices": 1392,
-    "drawCalls": 15,
-    "meshes": 11,
-    "nodes": 11,
+    "file": "D:\\dshcreative\\assets\\raw\\car-bus.glb",
+    "bytes": 44360,
+    "mb": 0.04,
+    "triangles": 736,
+    "vertices": 1344,
+    "drawCalls": 13,
+    "meshes": 9,
+    "nodes": 9,
     "scenes": 1,
     "materials": [
       {
@@ -37,16 +37,6 @@
       },
       {
         "name": "Taillight_Glass",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "taxi_checker",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "taxi_sign",
         "alphaMode": "OPAQUE",
         "doubleSided": true
       },
@@ -69,14 +59,14 @@
     ]
   },
   "after": {
-    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\car-taxi.glb",
-    "bytes": 11516,
+    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\car-bus.glb",
+    "bytes": 8916,
     "mb": 0.01,
-    "triangles": 760,
-    "vertices": 1392,
-    "drawCalls": 9,
-    "meshes": 8,
-    "nodes": 8,
+    "triangles": 472,
+    "vertices": 912,
+    "drawCalls": 7,
+    "meshes": 6,
+    "nodes": 9,
     "scenes": 1,
     "materials": [
       {
@@ -105,16 +95,6 @@
         "doubleSided": true
       },
       {
-        "name": "taxi_checker",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
-        "name": "taxi_sign",
-        "alphaMode": "OPAQUE",
-        "doubleSided": true
-      },
-      {
         "name": "Tires",
         "alphaMode": "OPAQUE",
         "doubleSided": true
@@ -133,7 +113,7 @@
       "KHR_materials_emissive_strength"
     ]
   },
-  "cliOutput": "❯ dedup\r\n✔ dedup                11ms\r\n❯ instance\r\n✔ instance             2ms\r\n❯ flatten\r\n✔ flatten              3ms\r\n❯ join\r\n✔ join                 24ms\r\n❯ weld\r\n✔ weld                 10ms\r\n❯ simplify\r\n✔ simplify             9ms\r\n❯ resample\r\n✔ resample             59ms\r\n❯ prune\r\n✔ prune                1ms\r\n❯ sparse\r\n✔ sparse               2ms\r\n❯ textureCompress\r\n✔ textureCompress      1ms\r\n❯ draco\r\n✔ draco                6ms\r\n\ninfo: car-taxi.glb (47.48 KB) → car-taxi.glb (11.52 KB)",
+  "cliOutput": "❯ dedup\r\n✔ dedup                4ms\r\n❯ instance\r\n✔ instance             1ms\r\n❯ flatten\r\n✔ flatten              1ms\r\n❯ join\r\n✔ join                 4ms\r\n❯ weld\r\n✔ weld                 4ms\r\n❯ simplify\r\n✔ simplify             4ms\r\n❯ resample\r\n✔ resample             0ms\r\n❯ prune\r\n✔ prune                1ms\r\n❯ sparse\r\n✔ sparse               1ms\r\n❯ textureCompress\r\n✔ textureCompress      0ms\r\n❯ draco\r\n✔ draco                4ms\r\n\ninfo: car-bus.glb (44.36 KB) → car-bus.glb (8.92 KB)",
   "gates": {
     "fileSize": true,
     "textures": true,
@@ -141,6 +121,6 @@
     "drawCalls": true
   },
   "pass": true,
-  "savedPct": 75.7,
+  "savedPct": 79.9,
   "gateIssues": []
 }
