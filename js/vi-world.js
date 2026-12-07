@@ -870,6 +870,39 @@ vec3 gerstner(vec2 p, vec2 dir, float steep, float wl, float spd, float t) {
 }`);
   };
   sea.material = seaMat;
+
+  /* ---------- Shoreline foam ----------
+   * The sea plane meets the beach at z = 355 with a hard straight seam. A scrolling foam
+   * band hides it and reads as surf running up the sand. */
+  const foamTex = new THREE.CanvasTexture(cv(512, 128, (g, W, H) => {
+    g.clearRect(0, 0, W, H);
+    for (let i = 0; i < 900; i++) {
+      const x = Math.random() * W, y = Math.random() * H;
+      const r = 2 + Math.random() * 9;
+      const a = 0.10 + Math.random() * 0.55;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, `rgba(255,255,255,${a})`);
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+    // fade the band out toward the open sea so there is no hard edge
+    const fade = g.createLinearGradient(0, 0, 0, H);
+    fade.addColorStop(0, 'rgba(0,0,0,0)');
+    fade.addColorStop(0.45, 'rgba(0,0,0,0)');
+    fade.addColorStop(1, 'rgba(0,0,0,1)');
+    g.globalCompositeOperation = 'destination-out';
+    g.fillStyle = fade; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'source-over';
+  }));
+  foamTex.wrapS = THREE.RepeatWrapping; foamTex.wrapT = THREE.ClampToEdgeWrapping;
+  foamTex.repeat.set(14, 1);
+  foamTex.encoding = THREE.sRGBEncoding;
+  const foamMat = new THREE.MeshBasicMaterial({ map: foamTex, transparent: true, opacity: 0.9, depthWrite: false, fog: true, blending: THREE.NormalBlending });
+  const foam = new THREE.Mesh(new THREE.PlaneGeometry(1500, 16), foamMat);
+  foam.rotation.x = -Math.PI / 2;
+  foam.position.set(0, 0.09, 357);
+  foam.renderOrder = 2;
+  scene.add(foam);
   // buildings: tone the glassy window shaders so IBL reads as glass, not chrome
   const seen = new Set();
   scene.traverse(o => {
@@ -1072,6 +1105,8 @@ vec3 gerstner(vec2 p, vec2 dir, float steep, float wl, float spd, float t) {
       }
       wn.offset.x += dt * 0.012; wn.offset.y += dt * 0.006;
       seaUniforms.uTime.value = t;
+      foamTex.offset.x = (foamTex.offset.x + dt * 0.035) % 1;
+      foamMat.opacity = 0.72 + Math.sin(t * 1.35) * 0.16;
       for (let i = 0; i < allCars.length; i++) {
         const c = allCars[i]; dressCar(c);
         const onLit = c.isTraffic || c === S.inCar;
