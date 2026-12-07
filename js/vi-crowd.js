@@ -331,12 +331,24 @@
   /* ---------- per-person animation update with visibility + distance LOD + per-frame budget ---------- */
   const frus = new THREE.Frustum(), pm = new THREE.Matrix4(), sph = new THREE.Sphere(new V3(), 1.2);
   let frameNo = 0, limpBudget = 3, animBudget = 20;
+  /* Hard distance cull. The frustum test below only gates the *animation* update — an
+     off-screen or 200 m away pedestrian still kept root.visible = true and therefore
+     still cost a skinned draw call. At 4x CPU throttle the frame is draw-call bound
+     (measured: hiding 75% of meshes = +58%, quartering pixels = +0%), so every skinned
+     mesh we stop submitting is worth real milliseconds. Beyond this radius a 1.7 m
+     figure is a couple of pixels, so dropping it is invisible. */
+  let pedCull = 85;
+  function setPedCull(tier) {
+    pedCull = tier === 'discrete' ? 120 : tier === 'integrated' ? 85 : 70;
+  }
   function shouldAnimate(P, root, dt) {
-    if (!root.visible || !P.holder.visible) return 0;
+    if (!P.holder.visible) return 0;
     root.getWorldPosition(sph.center); sph.center.y += 0.9;
+    const d = sph.center.distanceTo(cam.position);
+    if (d > pedCull) { if (root.visible) root.visible = false; return 0; }
+    if (!root.visible) root.visible = true;
     if (!frus.intersectsSphere(sph)) return 0;
     ST.visible++;
-    const d = sph.center.distanceTo(cam.position);
     P.acc += dt;
     // Full 60 Hz smooth leg stride for all pedestrians within 28 m so legs NEVER stutter or skate!
     const every = d > 68 ? 4 : d > 38 ? 2 : 1;
@@ -569,11 +581,20 @@
       limpBudget = 3;
       const tier = window.__viPerf && __viPerf.hwTier;
       animBudget = tier === 'discrete' ? 40 : tier === 'integrated' ? 28 : 20;
+      setPedCull(tier);
       cam.updateMatrixWorld(); pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); frus.setFromProjectionMatrix(pm);
       const d = Math.min(dt, 0.1);
       for (const n of ST.peds) updPed(n, d);
       const nearStage = Math.hypot(cam.position.x, cam.position.z - 316) < 170;
-      for (const n of ST.crowd) { n.g.visible = nearStage && n.g.visible; if (nearStage || n.dead) updCrowdMember(n, d); }
+      /* Was `n.g.visible = nearStage && n.g.visible`, which latched to false the first
+         time the player left the stage and never came back. Recompute from distance
+         every frame instead, and cull each member individually. */
+      for (const n of ST.crowd) {
+        const dd = Math.hypot(n.g.position.x - cam.position.x, n.g.position.z - cam.position.z);
+        const show = nearStage && dd < pedCull;
+        if (n.g.visible !== show) n.g.visible = show;
+        if (show || n.dead) updCrowdMember(n, d);
+      }
     } catch (e) { console.warn('vi-crowd tick', e); }
   };
   window.__viCrowd = { state: ST, cloneSkinned, person, play, curlFingers, relaxArms, CAST };

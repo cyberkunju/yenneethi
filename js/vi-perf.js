@@ -837,7 +837,7 @@
   }
 
   /* ---------- 6. Adaptive Dynamic Resolution Scaling (DRS) Governor ---------- */
-  let emaMs = 16.7, slowCnt = 0, fastCnt = 0, cooldown = 0, warmFrames = 45;
+  let emaMs = 16.7, slowCnt = 0, fastCnt = 0, cooldown = 0, warmFrames = 45, panicFrames = 0;
   let dispFps = 60, fpsAccT = 0, fpsAccN = 0;
 
   // Sleek optional GTA-style live FPS + GPU telemetry pill
@@ -881,6 +881,48 @@
     if (emaMs > 20.5) { slowCnt++; fastCnt = 0; } else { slowCnt = 0; fastCnt = 0; }
     if (emaMs > 34) slowHard++; else slowHard = 0;
     if (emaMs < 14.5) fastCnt++;
+
+    /* PANIC PATH — a device that is catastrophically slow must be rescued in about a
+       second, not thirty. The gradual path below walks resolution down 0.10 at a time
+       with a 75-frame cooldown; at 20 FPS that is ~30 s before the tier even starts to
+       move, which is longer than a player will tolerate and longer than any benchmark
+       run. Worse, resolution is the WRONG knob here: the throttled profile is CPU-bound
+       on draw-call submission and the shadow pass, and quartering the pixels was
+       measured at +0% FPS. So the panic path skips DRS entirely and attacks the two
+       things that actually cost CPU — the shadow pass (which re-renders the whole scene
+       into a depth target every `shadowCadence` frames) and the crowd/vehicle draw
+       distance. */
+    if (emaMs > 40) panicFrames++; else panicFrames = 0;
+    if (panicFrames > 20) {
+      panicFrames = 0;
+      if (EFF.shadowCadence < 4 && CFG.shadows === 'auto') {
+        EFF.shadowCadence = 4;
+        if (window.__viWorld) {
+          if (__viWorld.setShadowCadence) __viWorld.setShadowCadence(4);
+          if (__viWorld.setShadowMapSize) __viWorld.setShadowMapSize(512);
+        }
+        cooldown = 40;
+        return;
+      }
+      if (autoDowngrades < 2 && CFG.preset === 'auto') {
+        autoDowngrades++;
+        EFF.crowdScale = Math.max(0.5, EFF.crowdScale * 0.75);
+        EFF.carDist = Math.round(EFF.carDist * 0.8);
+        EFF.npcDist = Math.round(EFF.npcDist * 0.8);
+        cooldown = 60;
+        return;
+      }
+      /* Bloom is the last thing to go, and only after the two cheap tiers above have
+         already failed. The brief is "smooth without losing the graphics", so a device
+         has to be genuinely hopeless before the neon stops glowing. */
+      if (window.__viWorld && __viWorld.setPostMode && EFF.post !== 'direct') {
+        EFF.post = 'direct';
+        try { __viWorld.setPostMode('direct'); } catch (e) {}
+        cooldown = 60;
+        return;
+      }
+      if (curPR > EFF.minPR + 0.03) { applyPR(EFF.minPR); cooldown = 40; return; }
+    }
 
     if (slowCnt > 24) {
       slowCnt = 0; cooldown = 75;
