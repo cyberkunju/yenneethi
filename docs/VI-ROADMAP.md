@@ -628,11 +628,10 @@ hash, compress); CDN deployment; service worker.
    0 console errors, 133 fps. Evidence: `reports/screenshots/live-production.png`.
    Pipeline: push to `github.com/cyberkunju/yenneethi` → `ssh backserv` git pull → nginx.
 
-**Remaining:** CI, legal sweep sign-off, licence file, build step (minify/hash/compress),
-service worker.
+**Remaining:** legal sweep sign-off, licence file.
 
 **Gate:** green CI run and a signed-off legal checklist.
-→ Deployment is live; CI is green; the build step is still open.
+→ Deployment is live; CI is green; the production build is live.
 
 3. ✅ **CI release gate** — `tools/ci-verify.mjs` is self-contained: it starts its own static
    server on an ephemeral port, boots the game in headless Chromium, and fails on console
@@ -646,6 +645,21 @@ service worker.
    and the scene legitimately reports 0 draw calls at ~20 fps — the gate now detects a
    software renderer and downgrades the frame checks to informational instead of failing on
    something the runner cannot do. The error and request checks still run either way.
+
+4. ✅ **Production build** — `tools/build.mjs` minifies every `.js` with terser and every
+   `.css`, copies assets as-is, and rewrites all 24 `?v=` tokens in `game.html` to a content
+   hash of the file they point at, so a deploy can never serve a stale mix of old and new
+   files. It skips already-minified and vendor files (terser re-minifying `three.min.js` made
+   it 5 KB *larger*) and does **not** mangle top-level names — these are classic scripts that
+   share globals through `window` and read each other's top-level `let`/`const` bindings as
+   bare identifiers.
+   `tools/deploy.mjs` builds, pulls on the server, streams `dist/` over ssh, extracts into a
+   staging directory and renames it over the live one (atomic swap), then reloads nginx.
+   nginx root moved to `/var/www/yen-neethi-26/dist`; `dist/` is gitignored.
+   Measured: code 1.37 MB → 1.01 MB (26.4% smaller), gzip 7.7% smaller than raw, build 9.6 s.
+   Live `vi-hud.js` 68 KB → 47 KB. Verified live after the swap: boots, 89 fps, 259 draw
+   calls, 773k triangles, 10 missions, crowd + key remap + birds present, 0 console errors.
+   Evidence: `reports/screenshots/T4-2-dist-build.png`.
 
 2. ✅ **Service worker** — `sw.js`, registered from `game.html` after `load` so it never
    competes with first paint. HTML is network-first with a cache fallback (a new deploy is
