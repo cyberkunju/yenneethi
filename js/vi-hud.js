@@ -55,7 +55,8 @@
   const SET = Object.assign({
     minimap: 'normal', hud: 'contextual', subs: 'on', units: 'imperial', radio: 7,
     gfx: 'auto', drs: 'auto', shadows: 'auto', post: 'auto', crowd: 'auto', fpsHud: 'off',
-    tod: 'dusk', rain: 'clear'
+    tod: 'dusk', rain: 'clear',
+    colourBlind: 'off', reduceMotion: 'off', subSize: 'normal'
   }, (() => { try { return JSON.parse(localStorage.getItem('vi-settings') || '{}'); } catch (e) { return {}; } })());
   // Migrate legacy 'quality' value cleanly to 'auto'
   if (SET.gfx === 'quality') SET.gfx = 'auto';
@@ -71,15 +72,37 @@
     { k: 'minimap', n: 'Minimap', o: ['normal', 'large', 'off'], l: { normal: 'Normal', large: 'Large', off: 'Off' } },
     { k: 'hud', n: 'HUD', o: ['contextual', 'always', 'off'], l: { contextual: 'Contextual', always: 'Always on', off: 'Off' } },
     { k: 'subs', n: 'Subtitles', o: ['on', 'off'], l: { on: 'On', off: 'Off' } },
+    { k: 'subSize', n: 'Subtitle size', o: ['normal', 'large', 'xl'], l: { normal: 'Normal', large: 'Large', xl: 'Extra large' } },
     { k: 'units', n: 'Distance units', o: ['imperial', 'metric'], l: { imperial: 'Miles / feet', metric: 'Kilometres / metres' } },
+    { k: 'colourBlind', n: 'Colour-blind mode', o: ['off', 'deuteranopia', 'protanopia', 'tritanopia'], l: { off: 'Off', deuteranopia: 'Deuteranopia', protanopia: 'Protanopia', tritanopia: 'Tritanopia' } },
+    { k: 'reduceMotion', n: 'Reduce motion', o: ['off', 'on'], l: { off: 'Off', on: 'On (no shake)' } },
     { k: 'radio', n: 'Radio volume', o: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], l: null }
   ];
+  /* Subtitle size is a CSS custom property on the HUD root so the subtitle element's
+     own stylesheet rule keeps owning the layout; only the font scale changes. */
+  const SUB_SCALE = { normal: '1', large: '1.35', xl: '1.7' };
+  /* Accessibility toggles live on window.__viInput, which is defined by vi-input.js —
+     a script that loads AFTER this one. Calling them straight from applySet() silently
+     did nothing because __viInput was still undefined. Apply now if it exists, and
+     otherwise retry briefly until it does. */
+  function applyAccessibility() {
+    if (!window.__viInput) return false;
+    if (__viInput.setColourBlind) __viInput.setColourBlind(SET.colourBlind);
+    if (__viInput.setReduceMotion) __viInput.setReduceMotion(SET.reduceMotion === 'on');
+    return true;
+  }
+  (function waitForInput(n) {
+    if (applyAccessibility() || n > 80) return;
+    setTimeout(() => waitForInput(n + 1), 100);
+  })(0);
   function applySet() {
     try { localStorage.setItem('vi-settings', JSON.stringify(SET)); } catch (e) {}
     mini.classList.toggle('large', SET.minimap === 'large');
     mini.classList.toggle('off', SET.minimap === 'off');
     hud.classList.toggle('hidden', SET.hud === 'off');
     window.__viceRadioVol = SET.radio / 10;
+    applyAccessibility();
+    hud.style.setProperty('--vi-sub-scale', SUB_SCALE[SET.subSize] || '1');
     if (window.__viPerf && __viPerf.setOption) {
       __viPerf.setOption('preset', SET.gfx);
       __viPerf.setOption('drs', SET.drs);
