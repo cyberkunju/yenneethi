@@ -202,14 +202,48 @@
       const n = names.length, sw = W / n;
       names.forEach((nm, i) => {
         const x = i * sw;
-        const gr = g.createLinearGradient(0, 54, 0, H); gr.addColorStop(0, 'rgba(255,214,160,.95)'); gr.addColorStop(1, 'rgba(255,170,90,.5)');
-        g.fillStyle = gr; g.fillRect(x + 10, 56, sw - 20, H - 64);
-        g.fillStyle = 'rgba(0,0,0,.45)'; for (let k = 0; k < 4; k++) g.fillRect(x + rnd(14, sw - 40), rnd(80, 120), rnd(10, 22), rnd(30, 60)); // shelves / people
-        g.font = `700 26px "Barlow Condensed", Oswald, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillStyle = pickR(['#ff4fa3', '#4fe0e6', '#ffd23d', '#ffffff', '#ff7a3d']); g.fillText(nm, x + sw / 2, 24);
+        const gx = x + 10, gw = sw - 20, gy = 56, gh = H - 64;
+        // Dim interior base. The old version filled the whole bay with a bright
+        // orange gradient, which read as a glowing wall rather than a shop window.
+        // A shopfront is mostly dark glass with a few bright sources inside.
+        const gr = g.createLinearGradient(0, gy, 0, gy + gh);
+        gr.addColorStop(0, 'rgba(255,196,132,.50)');
+        gr.addColorStop(0.35, 'rgba(206,146,92,.26)');
+        gr.addColorStop(1, 'rgba(52,34,26,.14)');
+        g.fillStyle = gr; g.fillRect(gx, gy, gw, gh);
+        // ceiling light strip
+        g.fillStyle = 'rgba(255,238,204,.88)';
+        g.fillRect(gx + 6, gy + 6, gw - 12, 7);
+        // back-wall shelving with product blocks
+        for (let s = 0; s < 3; s++) {
+          const sy = gy + 40 + s * 26;
+          g.fillStyle = 'rgba(255,190,120,.20)';
+          g.fillRect(gx + 10, sy, gw - 20, 3);
+          for (let k = 0; k < 7; k++) {
+            g.fillStyle = `rgba(${rnd(150, 255) | 0},${rnd(120, 220) | 0},${rnd(80, 180) | 0},${(rnd(30, 80) / 100).toFixed(2)})`;
+            g.fillRect(gx + 12 + k * ((gw - 24) / 7), sy - rnd(8, 16), rnd(4, 9), rnd(6, 14));
+          }
+        }
+        // human silhouettes inside
+        const pn = rnd(1, 3) | 0;
+        for (let p = 0; p < pn; p++) {
+          const px2 = gx + rnd(20, gw - 30), ph = rnd(34, 52);
+          g.fillStyle = 'rgba(0,0,0,.72)';
+          g.beginPath(); g.arc(px2, gy + gh - ph, 6, 0, Math.PI * 2); g.fill();
+          g.fillRect(px2 - 7, gy + gh - ph + 6, 14, ph - 6);
+        }
+        // vertical mullions + transom read as dark bars over the glass
+        g.fillStyle = 'rgba(0,0,0,.85)';
+        for (let k = 1; k < 3; k++) g.fillRect(x + 8 + (sw - 16) * k / 3 - 3, gy, 6, gh);
+        g.fillRect(gx, gy + 26, gw, 4);
+        // sign text
+        g.font = `700 26px "Barlow Condensed", Oswald, sans-serif`;
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillStyle = pickR(['#ff4fa3', '#4fe0e6', '#ffd23d', '#ffffff', '#ff7a3d']);
+        g.fillText(nm, x + sw / 2, 24);
       });
     });
-    const m = new THREE.MeshStandardMaterial({ map: canvasTex(col), emissiveMap: canvasTex(emi), emissive: new THREE.Color(1, 1, 1), emissiveIntensity: 1.6, roughness: 0.35, metalness: 0.2, envMapIntensity: 0.8 });
+    const m = new THREE.MeshStandardMaterial({ map: canvasTex(col), emissiveMap: canvasTex(emi), emissive: new THREE.Color(1, 1, 1), emissiveIntensity: 1.15, roughness: 0.28, metalness: 0.25, envMapIntensity: 1.0 });
     m.userData.tile = [names.length * 7, 3.8];
     return m;
   }
