@@ -527,6 +527,75 @@
     return timeOfDay;
   }
   function getTimeOfDay() { return timeOfDay; }
+
+  /* ---------- 2c. Weather: rain + wet roads ----------
+   * The rain is one LineSegments draw call. Drops are laid out over a 90x84x90 box and the
+   * whole group is translated down each frame with a modulo wrap, so there is zero per-drop
+   * CPU work — important because the 4x-throttled profile is CPU bound.
+   * Wet roads darken the albedo and drop roughness so the environment map produces the
+   * streaked reflections that read as "wet" far more than any particle effect does.
+   */
+  const RAIN_N = 2600;
+  const rainGeo = new THREE.BufferGeometry();
+  {
+    const pos = new Float32Array(RAIN_N * 6);
+    for (let i = 0; i < RAIN_N; i++) {
+      const x = (Math.random() - 0.5) * 90;
+      const y = Math.random() * 84;
+      const z = (Math.random() - 0.5) * 90;
+      const len = 0.7 + Math.random() * 1.1;
+      pos[i * 6 + 0] = x; pos[i * 6 + 1] = y; pos[i * 6 + 2] = z;
+      pos[i * 6 + 3] = x; pos[i * 6 + 4] = y - len; pos[i * 6 + 5] = z;
+    }
+    rainGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  }
+  const rainMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: false,
+    uniforms: { uOpacity: { value: 0.0 }, uTint: { value: new THREE.Color(0.72, 0.80, 0.95) } },
+    vertexShader: 'varying float vA; void main(){ vA = 0.45 + 0.55 * fract(sin(dot(position.xz, vec2(12.9898, 78.233))) * 43758.5453); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform float uOpacity; uniform vec3 uTint; varying float vA; void main(){ gl_FragColor = vec4(uTint, uOpacity * vA); }',
+  });
+  const rain = new THREE.LineSegments(rainGeo, rainMat);
+  rain.frustumCulled = false;
+  rain.visible = false;
+  scene.add(rain);
+
+  // remember the dry look so rain can be toggled losslessly (roadMat is declared further
+  // down this file, so the snapshot is taken lazily on the first setRain call)
+  let dryRoad = null;
+  const dryFogDensity = scene.fog ? scene.fog.density : 0.0027;
+  let raining = false;
+
+  function setRain(on) {
+    raining = !!on;
+    rain.visible = raining;
+    rainMat.uniforms.uOpacity.value = raining ? 0.55 : 0.0;
+    if (!dryRoad && roadMat) {
+      dryRoad = { color: roadMat.color.clone(), rough: roadMat.roughness, metal: roadMat.metalness, env: roadMat.envMapIntensity };
+    }
+    if (dryRoad && roadMat) {
+      if (raining) {
+        roadMat.color.copy(dryRoad.color).multiplyScalar(0.62);
+        roadMat.roughness = 0.22;
+        roadMat.metalness = 0.35;
+        roadMat.envMapIntensity = 1.6;
+      } else {
+        roadMat.color.copy(dryRoad.color);
+        roadMat.roughness = dryRoad.rough;
+        roadMat.metalness = dryRoad.metal;
+        roadMat.envMapIntensity = dryRoad.env;
+      }
+      roadMat.needsUpdate = true;
+    }
+    if (scene.fog) scene.fog.density = raining ? dryFogDensity * 1.55 : dryFogDensity;
+    return raining;
+  }
+  function isRaining() { return raining; }
+
+  function tickWeather(dt, tm) {
+    if (!raining) return;
+    rain.position.set(cam.position.x, -((tm * 26) % 42), cam.position.z);
+  }
   const _glC = ren.getContext(), _dbg = _glC && _glC.getExtension && _glC.getExtension('WEBGL_debug_renderer_info');
   const _gName = (_dbg ? _glC.getParameter(_dbg.UNMASKED_RENDERER_WEBGL) : '') || '';
   const _isDiscrete = !('ontouchstart' in window) && /NVIDIA|GeForce|RTX|GTX|Radeon RX|Radeon Pro|Intel Arc|Apple M[1-9]/i.test(_gName);
@@ -837,6 +906,7 @@
     try {
       t += dt;
       skyMat.uniforms.time.value = t;
+      tickWeather(dt, t);
       if (outPass) {
         outPass.uniforms.time.value = t;
         const v = S.inCar ? Math.hypot(S.inCar.vx || 0, S.inCar.vz || 0) : 0;
@@ -876,5 +946,5 @@
       }
     } catch (e) { console.warn('vi world', e); }
   };
-  window.__viWorld = { composer, bloom, outPass, skyMat, roadMat, setPostMode, setMSAA, sizeComposer, getPostMode: () => postMode, setExposure: v => outPass && (outPass.uniforms.exposure.value = v), setShadowsEnabled, setShadowCadence, setShadowMapSize, getShadowCadence: () => shadowCadence, isShadowsEnabled: () => shadowEnabled, shadowRT, setTimeOfDay, getTimeOfDay, TOD };
+  window.__viWorld = { composer, bloom, outPass, skyMat, roadMat, setPostMode, setMSAA, sizeComposer, getPostMode: () => postMode, setExposure: v => outPass && (outPass.uniforms.exposure.value = v), setShadowsEnabled, setShadowCadence, setShadowMapSize, getShadowCadence: () => shadowCadence, isShadowsEnabled: () => shadowEnabled, shadowRT, setTimeOfDay, getTimeOfDay, TOD, setRain, isRaining };
 })();
