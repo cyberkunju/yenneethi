@@ -2121,7 +2121,13 @@ for (let k = -N - 1; k <= N; k++) {
 const HERO_SPEC = { name: 'FERRARI 599', color: 0xd91e3a, maxSpd: 38, accel: 19, steer: 2.5, style: 0 };
 const CAR_YAW_FIX = Math.PI; // GLB nose is -Z in model space; game forward is +Z (procedural convention), so flip it to drive nose-first
 let CAR_TEMPLATE = null, CAR_LOD = null, CAR_FAR = null, heroCar = null;
-const CAR_LOD_FAR = 115, CAR_LOD_HIDE = 420; // metres: mid LOD → far LOD → culled (keep full doors & wheels close/mid)
+/* LOD switch distances, in metres. The near LOD is 18 meshes (4 wheels x tire+rim,
+   body, glass, taillight, projector, chrome, merged dark trim, merged steering wheel);
+   the far LOD is 5 meshes with all four wheels baked in. At 115 m a 4.5 m car is about
+   43 px wide on a 1280 px screen, so the near LOD was spending 13 extra draw calls per
+   car on detail nobody can see. 55 m still puts ~90 px on screen, where the far LOD
+   reads identically, and it roughly halves the number of cars on the near LOD. */
+const CAR_LOD_FAR = 55, CAR_LOD_HIDE = 420;
 // Lossless Car Template Optimizer: collapses 41-mesh public car LOD into ~9 clean draw calls (preserves Body_Color, Taillight_Glass, wheels & doors 100%!)
 function mergeMeshList(meshes, spaceRoot, forceMat) {
   if (meshes.length < 2) return null;
