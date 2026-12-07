@@ -248,12 +248,42 @@
     return m;
   }
   const shopMats = [0, 1, 2, 3].map(() => { const s = SHOPS.slice().sort(() => Math.random() - 0.5).slice(0, 4); return storefront(s); });
+  // Storefront podiums are 3.8 m tall boxes. A projecting canopy band at the top of each one
+  // gives the shopfront a real edge instead of a flat panel meeting the facade, and a second
+  // thinner band at transom height breaks up the glass. Both are one InstancedMesh each.
+  const canopyRects = [];
   scene.children.forEach(o => {
     if (!o.isMesh || o.material !== entColMat || !o.geometry.parameters || Math.abs(o.geometry.parameters.height - 3.8) > 0.01) return;
     const { width: w, height: h, depth: d } = o.geometry.parameters, mat = pickR(shopMats);
     const g = o.geometry.clone(); remapBoxUV(g, w, h, d, mat.userData.tile); o.geometry = g;
     o.material = [mat, mat, roofMat, roofMat, mat, mat];
+    canopyRects.push([o.position.x, o.position.y, o.position.z, w, d]);
   });
+  if (canopyRects.length) {
+    const canopyMat = new THREE.MeshStandardMaterial({ color: lin(0x2a2a33), roughness: 0.62, metalness: 0.35, envMapIntensity: 0.9 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: lin(0x8a8378), roughness: 0.7, metalness: 0.15 });
+    const canopyGeo = new THREE.BoxGeometry(1, 1, 1);
+    const canopy = new THREE.InstancedMesh(canopyGeo, canopyMat, canopyRects.length);
+    const trim = new THREE.InstancedMesh(canopyGeo, trimMat, canopyRects.length);
+    const d3 = new THREE.Object3D();
+    canopyRects.forEach((r, i) => {
+      // canopy: a 0.9 m deep slab projecting past the facade at the top of the podium
+      d3.position.set(r[0], r[1] + 1.9 - 0.28, r[2]);
+      d3.rotation.set(0, 0, 0);
+      d3.scale.set(r[3] + 1.0, 0.16, r[4] + 1.0);
+      d3.updateMatrix(); canopy.setMatrixAt(i, d3.matrix);
+      // transom trim: thin band at 2.6 m
+      d3.position.set(r[0], r[1] + 1.9 - 1.2, r[2]);
+      d3.scale.set(r[3] + 0.35, 0.10, r[4] + 0.35);
+      d3.updateMatrix(); trim.setMatrixAt(i, d3.matrix);
+    });
+    canopy.instanceMatrix.needsUpdate = true;
+    trim.instanceMatrix.needsUpdate = true;
+    canopy.castShadow = true; canopy.receiveShadow = true;
+    trim.castShadow = false; trim.receiveShadow = true;
+    canopy.name = 'shopCanopies'; trim.name = 'shopTransoms';
+    scene.add(canopy, trim);
+  }
 
   /* ---------- 3. Ocean Drive neon blade signs ---------- */
   const HOTELS = ['MERIDIAN', 'FLAMINGO', 'THE NEETHI', 'OCEAN GRAND', 'VICE BEACH', 'BREAKWATER', 'CORAL', 'PARADISE', 'STARLITE', 'SUNSET', 'TROPICANA', '2K2VI'];
