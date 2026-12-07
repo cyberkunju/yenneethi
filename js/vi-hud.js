@@ -54,7 +54,8 @@
   /* ---------- Settings ---------- */
   const SET = Object.assign({
     minimap: 'normal', hud: 'contextual', subs: 'on', units: 'imperial', radio: 7,
-    gfx: 'auto', drs: 'auto', shadows: 'auto', post: 'auto', crowd: 'auto', fpsHud: 'off'
+    gfx: 'auto', drs: 'auto', shadows: 'auto', post: 'auto', crowd: 'auto', fpsHud: 'off',
+    tod: 'dusk', rain: 'clear'
   }, (() => { try { return JSON.parse(localStorage.getItem('vi-settings') || '{}'); } catch (e) { return {}; } })());
   // Migrate legacy 'quality' value cleanly to 'auto'
   if (SET.gfx === 'quality') SET.gfx = 'auto';
@@ -64,6 +65,8 @@
     { k: 'shadows', n: 'Shadows', o: ['auto', 'high', 'smart', 'fast', 'off'], l: { auto: 'Auto', high: 'High (60 Hz)', smart: 'Smart (30 Hz)', fast: 'Fast', off: 'Off' } },
     { k: 'post', n: 'Post FX & Bloom', o: ['auto', 'bloom', 'grade', 'direct'], l: { auto: 'Auto', bloom: 'HDR + Bloom', grade: 'HDR Grade Only', direct: 'Direct ACES (Fastest)' } },
     { k: 'crowd', n: 'Crowd & Traffic', o: ['auto', 'full', 'medium', 'light'], l: { auto: 'Auto', full: 'Full Density', medium: 'Medium', light: 'Light' } },
+    { k: 'tod', n: 'Time of Day', o: ['dusk', 'dawn', 'day', 'night'], l: { dusk: 'Dusk (Neon)', dawn: 'Dawn', day: 'Day', night: 'Night' } },
+    { k: 'rain', n: 'Weather', o: ['clear', 'rain'], l: { clear: 'Clear', rain: 'Rain + Wet Roads' } },
     { k: 'fpsHud', n: 'FPS Counter', o: ['off', 'on'], l: { off: 'Off', on: 'On (Live)' } },
     { k: 'minimap', n: 'Minimap', o: ['normal', 'large', 'off'], l: { normal: 'Normal', large: 'Large', off: 'Off' } },
     { k: 'hud', n: 'HUD', o: ['contextual', 'always', 'off'], l: { contextual: 'Contextual', always: 'Always on', off: 'Off' } },
@@ -84,6 +87,12 @@
       __viPerf.setOption('post', SET.post);
       __viPerf.setOption('crowd', SET.crowd);
       __viPerf.setOption('fpsHud', SET.fpsHud);
+    }
+    // Time of day and weather are owned by vi-world.js; push the setting through so the
+    // menu, the saved settings and __INSPECT__.setState all agree.
+    if (window.__viWorld) {
+      if (__viWorld.setTimeOfDay && SET.tod) __viWorld.setTimeOfDay(SET.tod);
+      if (__viWorld.setRain) __viWorld.setRain(SET.rain === 'rain');
     }
     sizeMini();
   }
