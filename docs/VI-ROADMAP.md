@@ -119,6 +119,23 @@ for that throttle level (H-3 measured 22 fps with `renderer.render` replaced by 
 other words the governor is already extracting nearly everything that is extractable at 4×
 throttle — the remaining gap is browser + three.js overhead, not our content.
 
+### H-8 · Night fog was black, so every aerial viewpoint was a mass of unlit boxes — DONE
+`FogExp2` at the night density of 0.0034 puts ~65% of the colour of anything 300 m away into
+the fog colour. That colour was `0x14131f` — essentially black — so from the aerial
+viewpoints (`landmark_row` at 260 m, `overview`) the whole city collapsed into a featureless
+mass of dark boxes with no street grid, no separation and no depth. A city at night glows:
+the fog is now `0x241d33` (sodium/neon haze) at density 0.0030. One line, and the aerial view
+now reads as a real neon city — street grid, lit windows and rooftop colour all legible, with
+distance reading as distance.
+Evidence: `reports/screenshots/aerial-night-after.png` (before: `sweep-row.png`).
+
+**Measurement caveat.** `getStats().cpuMs` is a one-off boot benchmark (2 M `Math.sqrt`
+iterations, best of three), not a per-frame number, and it is the honest load indicator for
+this machine: 4.4 ms on an idle desktop, 19.4 ms when the user's own apps are competing for
+the core. Every FPS figure in this log is only comparable at the same `cpuMs`; the 83.6 fps
+street-level figure above was taken at `cpuMs 4.4`.
+
+
 
 ### H-5 · Vehicles drove tail-first, and the bus camera sat inside the bus — DONE
 Four defects, all found by measuring the live scene instead of reading the code.
