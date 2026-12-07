@@ -823,7 +823,53 @@
   if (!_isDiscrete) fronds.castShadow = false;
   // ocean
   const wn = TL.load('assets/textures/waternormals.jpg', tex => { if (_capAux) downscaleTex(tex, 512); }); wn.wrapS = wn.wrapT = THREE.RepeatWrapping; wn.repeat.set(90, 42);
-  sea.material = new THREE.MeshStandardMaterial({ color: lin(0x0c3a48), roughness: 0.05, metalness: 0.0, normalMap: wn, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 1.6 });
+  // The sea shipped as a 4-vertex plane, so it could only ever be a flat sheet with a
+  // scrolling normal map. Rebuild it subdivided with the rotation baked into the geometry
+  // (so the vertex shader can work in world XZ) and displace it with summed Gerstner waves.
+  const seaUniforms = { uTime: { value: 0 } };
+  try {
+    const seaGeo = new THREE.PlaneGeometry(1500, 700, 180, 90);
+    seaGeo.rotateX(-Math.PI / 2);
+    if (sea.geometry) sea.geometry.dispose();
+    sea.geometry = seaGeo;
+    sea.rotation.x = 0;
+  } catch (e) { console.warn('sea geometry', e); }
+  const seaMat = new THREE.MeshStandardMaterial({ color: lin(0x0c3a48), roughness: 0.05, metalness: 0.0, normalMap: wn, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 1.6 });
+  seaMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = seaUniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+uniform float uTime;
+varying float vCrest;
+vec3 gerstner(vec2 p, vec2 dir, float steep, float wl, float spd, float t) {
+  float k = 6.2831853 / wl;
+  float c = sqrt(9.8 / k);
+  vec2 d = normalize(dir);
+  float f = k * (dot(d, p) - c * spd * t);
+  float a = steep / k;
+  return vec3(d.x * a * cos(f), a * sin(f), d.y * a * cos(f));
+}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+{
+  vec2 wp = (modelMatrix * vec4(transformed, 1.0)).xz;
+  vec3 g = vec3(0.0);
+  g += gerstner(wp, vec2( 1.00,  0.35), 0.055, 34.0, 1.00, uTime);
+  g += gerstner(wp, vec2(-0.60,  1.00), 0.045, 21.0, 1.15, uTime);
+  g += gerstner(wp, vec2( 0.80, -0.70), 0.035, 12.0, 1.30, uTime);
+  g += gerstner(wp, vec2(-0.30, -0.90), 0.022,  7.0, 1.50, uTime);
+  transformed.y += g.y;
+  vCrest = g.y;
+}`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vCrest;')
+      .replace('#include <output_fragment>', `#include <output_fragment>
+{
+  // foam on the wave crests, strongest where the swell is highest
+  float foam = smoothstep(0.09, 0.28, vCrest);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.84, 0.90, 0.94), foam * 0.55);
+}`);
+  };
+  sea.material = seaMat;
   // buildings: tone the glassy window shaders so IBL reads as glass, not chrome
   const seen = new Set();
   scene.traverse(o => {
@@ -1025,6 +1071,7 @@
         outPass.uniforms.speed.value += (Math.min(1, Math.max(0, (v - 18) / 30)) - outPass.uniforms.speed.value) * Math.min(1, dt * 3);
       }
       wn.offset.x += dt * 0.012; wn.offset.y += dt * 0.006;
+      seaUniforms.uTime.value = t;
       for (let i = 0; i < allCars.length; i++) {
         const c = allCars[i]; dressCar(c);
         const onLit = c.isTraffic || c === S.inCar;
