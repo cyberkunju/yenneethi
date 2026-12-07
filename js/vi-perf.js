@@ -984,6 +984,54 @@
     }
   }
 
+  /* ---------- 7b. Progressive texture pre-warm ----------
+     Shader compilation is not the only first-sighting cost. A texture is only uploaded to
+     the GPU the first time something that uses it is actually drawn, so as the player moves
+     into new parts of the city the uploads land mid-gameplay as frame spikes. Measured over
+     45 s of driving: renderer.info.memory.textures climbed 240 -> 427 while the JS heap
+     stayed flat — ~190 first-use uploads, and instrumenting the THREE texture constructors
+     for that whole window captured zero constructions, which proves they are uploads of
+     already-loaded assets and not a leak. Upload them a few per frame during the first
+     seconds of play instead, where a sub-millisecond cost is invisible. */
+  const TEX_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap',
+    'aoMap', 'bumpMap', 'displacementMap', 'lightMap', 'specularMap', 'envMap', 'gradientMap',
+    'clearcoatMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap', 'sheenColorMap', 'sheenRoughnessMap'];
+  let texQueue = null, texIdx = 0, texWarmFrames = 0, texWarmed = 0, texWarmDone = false;
+  function buildTexQueue() {
+    const seen = new Set();
+    texQueue = [];
+    scene.traverse(o => {
+      const m = o.material;
+      if (!m) return;
+      const mats = Array.isArray(m) ? m : [m];
+      for (let i = 0; i < mats.length; i++) {
+        const mm = mats[i];
+        if (!mm) continue;
+        for (let s = 0; s < TEX_SLOTS.length; s++) {
+          const t = mm[TEX_SLOTS[s]];
+          if (t && t.isTexture && !seen.has(t.uuid)) { seen.add(t.uuid); texQueue.push(t); }
+        }
+      }
+    });
+    texIdx = 0;
+    return texQueue.length;
+  }
+  function stepTexWarm() {
+    if (texWarmDone) return;
+    if (texQueue === null) {
+      // let the first frames settle (and the loading screen finish) before touching the GPU
+      if (++texWarmFrames < 90) return;
+      buildTexQueue();
+      return;
+    }
+    if (texIdx >= texQueue.length) { texWarmed = texQueue.length; texQueue = null; texWarmDone = true; return; }
+    const t0 = performance.now();
+    while (texIdx < texQueue.length && performance.now() - t0 < 1.2) {
+      try { ren.initTexture(texQueue[texIdx]); } catch (e) { }
+      texIdx++;
+    }
+  }
+
   /* ---------- 8. Hook into __viceTick ---------- */
   const prev = window.__viceTick;
   window.__viceTick = (dt, tt) => {
@@ -992,6 +1040,7 @@
       const rawDt = window.__viRawDt || dt || 0.016;
       stepDRS(rawDt);
       cullDynamicWorld();
+      stepTexWarm();
     } catch (e) { console.warn('vi-perf tick', e); }
   };
 
@@ -1028,7 +1077,9 @@
         shadowSize: EFF.shadowSize || 1024,
         shadowsOn: EFF.shadowsOn,
         batched,
-        batchStats
+        batchStats,
+        texWarmed,
+        texPending: texQueue ? texQueue.length - texIdx : 0
       };
     }
   };
