@@ -372,20 +372,23 @@ a 5-minute soak.
 bikes, boats. No part damage.
 
 **Done:**
-1. ✅ **Fleet (first three)** — `car-sedan.glb` (568 tris), `car-van.glb` (544 tris) and
-   `car-pickup.glb` (616 tris), built to the conventions the car system already expects:
-   `Body_Color` / `Taillight_Glass` / `Glass_Gray` / `Projector_Glass` / `metal_gray`
-   materials and `wheel_fl/fr/rl/rr` nodes, so per-car paint, brake lights, wheel spin and
-   front steering all work unchanged. `makeGLBCar` picks a fleet model 82% of the time and
-   the Ferrari LOD the rest; the hero car is always the Ferrari. Verified 66 fleet / 25
-   Ferrari, 12 distinct paint colours. Evidence: `reports/screenshots/fleet-closeup.png`.
-   Note: the fleet models have no LOD of their own, so each is wrapped in a `THREE.LOD`
-   with a hide level at 150 m — without it all 66 submitted 7 primitives every frame and
-   draw calls went 250 → 375.
+1. ✅ **Fleet (five of ten)** — `car-sedan.glb` (568 tris), `car-van.glb` (544 tris),
+   `car-pickup.glb` (616 tris), `car-suv.glb` (580 tris, roof rails) and
+   `car-hatchback.glb` (556 tris, short with big glass), all built to the conventions the car
+   system already expects: `Body_Color` / `Taillight_Glass` / `Glass_Gray` / `Projector_Glass`
+   / `metal_gray` materials and `wheel_fl/fr/rl/rr` nodes, so per-car paint, brake lights,
+   wheel spin and front steering all work unchanged. `makeGLBCar` picks a fleet model 82% of
+   the time and the Ferrari LOD the rest; the hero car is always the Ferrari. Verified 65
+   fleet / 26 Ferrari, 12 distinct paint colours.
+   Evidence: `reports/screenshots/fleet-closeup.png`, `reports/screenshots/fleet-5types.png`.
+   Note: the fleet models have no LOD of their own, so each is wrapped in a `THREE.LOD` with a
+   hide level at 150 m — without it all of them submitted 7 primitives every frame and draw
+   calls went 250 → 375.
 
 **Remaining:**
-2. **Fleet (rest)** — taxi, SUV, bus, sports, motorbike, boat, each with LODs, interior,
-   working lights, paint variants. No real marques.
+2. **Fleet (rest)** — taxi, bus, sports, motorbike, boat, each with LODs, interior, working
+   lights, paint variants. No real marques. Note the car system normalises every model to
+   4.4 m, so a bus needs `normalizeCarModel` to take a per-model target length first.
 3. **Part damage** — bumpers, doors, hood detach on hinges; glass shatter; wheel/tyre damage.
 4. ✅ **Skid marks** — was a pool of 140 individual quads sharing one material: up to 140 draw
    calls while drifting, no fade (the map slowly filled with permanent black rectangles), and
