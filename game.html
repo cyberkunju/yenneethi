@@ -1245,6 +1245,88 @@ const L = (2 * N + 2) * P;
   buildStripeMesh(solidItems, solidMat, false);
 }
 
+/* ---------- Crosswalks, manholes and road decals ----------
+ * The intersections were bare asphalt with only lane dashes, which reads as a blockout.
+ * Zebra crossings, manhole covers and oil/water stains are all batched into a handful of
+ * meshes so the whole city costs a few draw calls. */
+{
+  const cwTex = tex(cv(128, 128, g => {
+    g.clearRect(0, 0, 128, 128);
+    g.fillStyle = 'rgba(238,238,232,0.95)';
+    for (let i = 0; i < 8; i++) g.fillRect(i * 16 + 3, 0, 9, 128);
+  }), 1, 1);
+  const cwMat = new THREE.MeshBasicMaterial({ map: cwTex, transparent: true, opacity: 0.88, fog: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+
+  const mhTex = tex(cv(64, 64, g => {
+    g.fillStyle = '#2a2a2e'; g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#3f3f46'; g.lineWidth = 3; g.beginPath(); g.arc(32, 32, 24, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = '#1a1a1e'; g.lineWidth = 2;
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; g.beginPath(); g.moveTo(32 + Math.cos(a) * 8, 32 + Math.sin(a) * 8); g.lineTo(32 + Math.cos(a) * 22, 32 + Math.sin(a) * 22); g.stroke(); }
+  }), 1, 1);
+  const mhMat = new THREE.MeshBasicMaterial({ map: mhTex, transparent: true, fog: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+
+  const stainTex = tex(cv(128, 128, g => {
+    g.clearRect(0, 0, 128, 128);
+    for (let i = 0; i < 26; i++) {
+      const r = R(8, 34), x = R(20, 108), y = R(20, 108);
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, `rgba(10,10,14,${R(0.10, 0.26)})`); gr.addColorStop(1, 'rgba(10,10,14,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+  }), 1, 1);
+  const stainMat = new THREE.MeshBasicMaterial({ map: stainTex, transparent: true, fog: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+
+  // one batched quad mesh per decal type
+  const buildQuads = (items, mat) => {
+    const n = items.length;
+    if (!n) return;
+    const pos = new Float32Array(n * 18), nor = new Float32Array(n * 18), uv = new Float32Array(n * 12);
+    let po = 0, uo = 0;
+    for (let i = 0; i < n; i++) {
+      const { x, z, w, d, y } = items[i];
+      const x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2, yy = y || 0.035;
+      const pts = [[x0, yy, z1, 0, 0], [x1, yy, z1, 1, 0], [x1, yy, z0, 1, 1], [x0, yy, z1, 0, 0], [x1, yy, z0, 1, 1], [x0, yy, z0, 0, 1]];
+      for (let j = 0; j < 6; j++) {
+        pos[po] = pts[j][0]; pos[po + 1] = pts[j][1]; pos[po + 2] = pts[j][2];
+        nor[po] = 0; nor[po + 1] = 1; nor[po + 2] = 0; po += 3;
+        uv[uo] = pts[j][3]; uv[uo + 1] = pts[j][4]; uo += 2;
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.computeBoundingSphere();
+    const m = new THREE.Mesh(geo, mat);
+    m.matrixAutoUpdate = false; m.updateMatrix();
+    m.userData.__noMerge = true;
+    scene.add(m);
+  };
+
+  const crosswalks = [], manholes = [], stains = [];
+  const HALF = 8;   // road half-width: blocks are 60 m on a 76 m pitch, so roads are 16 m
+  // Intersections sit BETWEEN blocks, at (i*P + P/2, j*P + P/2) — not at block centres.
+  for (let i = -N - 1; i <= N; i++) {
+    for (let j = -N - 1; j <= N; j++) {
+      const cx = i * P + P / 2, cz = j * P + P / 2;
+      // zebra crossings on all four sides of the intersection
+      crosswalks.push({ x: cx, z: cz - HALF - 1.6, w: HALF * 2, d: 3.0 });
+      crosswalks.push({ x: cx, z: cz + HALF + 1.6, w: HALF * 2, d: 3.0 });
+      crosswalks.push({ x: cx - HALF - 1.6, z: cz, w: 3.0, d: HALF * 2 });
+      crosswalks.push({ x: cx + HALF + 1.6, z: cz, w: 3.0, d: HALF * 2 });
+      // manholes and stains scattered on the carriageway
+      const seed = (i * 31 + j * 17) & 7;
+      manholes.push({ x: cx + (seed - 3.5) * 1.6, z: cz + HALF * 0.5, w: 1.1, d: 1.1 });
+      manholes.push({ x: cx - HALF * 0.5, z: cz + (seed - 3.5) * 1.6, w: 1.1, d: 1.1 });
+      stains.push({ x: cx + (seed - 3) * 2.2, z: cz - HALF * 0.4, w: 5.5, d: 5.5 });
+      stains.push({ x: cx + HALF * 0.4, z: cz + (seed - 3) * 2.2, w: 4.5, d: 4.5 });
+    }
+  }
+  buildQuads(crosswalks, cwMat);
+  buildQuads(manholes, mhMat);
+  buildQuads(stains, stainMat);
+}
+
 const sand = new THREE.Mesh(new THREE.PlaneGeometry(1500, 60), std({ color: 0xe4c28f, roughness: 1 }));
 sand.rotation.x = -Math.PI / 2; sand.position.set(0, 0.04, 325); sand.receiveShadow = true; scene.add(sand);
 
@@ -5501,7 +5583,7 @@ frame();
 </script>
 <script src="js/vice-gta.js?v=10a"></script>
 <script src="js/vi-world.js?v=17g"></script>
-<script src="js/vi-city.js?v=18c"></script>
+<script src="js/vi-city.js?v=18e"></script>
 <script src="js/vi-perf.js?v=17b"></script>
 <script src="js/vi-hud.js?v=16b"></script>
 <script src="js/vi-drive.js?v=11a"></script>
