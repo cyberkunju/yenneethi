@@ -1,15 +1,15 @@
 {
   "tool": "optimize-asset",
-  "input": "D:\\dshcreative\\assets\\raw\\car-pickup.glb",
-  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\car-pickup.glb",
+  "input": "D:\\dshcreative\\assets\\raw\\car-hatchback.glb",
+  "output": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\car-hatchback.glb",
   "mode": "webp",
-  "startedAt": "2026-12-07T17:53:04.298Z",
+  "startedAt": "2026-12-07T18:20:02.238Z",
   "before": {
-    "file": "D:\\dshcreative\\assets\\raw\\car-pickup.glb",
-    "bytes": 37600,
-    "mb": 0.04,
-    "triangles": 616,
-    "vertices": 1104,
+    "file": "D:\\dshcreative\\assets\\raw\\car-hatchback.glb",
+    "bytes": 35032,
+    "mb": 0.03,
+    "triangles": 556,
+    "vertices": 984,
     "drawCalls": 13,
     "meshes": 9,
     "nodes": 9,
@@ -59,11 +59,11 @@
     ]
   },
   "after": {
-    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\car-pickup.glb",
-    "bytes": 9228,
+    "file": "D:\\dshcreative\\yen-neethi-26\\assets\\models\\car-hatchback.glb",
+    "bytes": 9044,
     "mb": 0.01,
-    "triangles": 616,
-    "vertices": 1104,
+    "triangles": 556,
+    "vertices": 984,
     "drawCalls": 7,
     "meshes": 6,
     "nodes": 6,
@@ -113,7 +113,7 @@
       "KHR_materials_emissive_strength"
     ]
   },
-  "cliOutput": "❯ dedup\r\n✔ dedup                6ms\r\n❯ instance\r\n✔ instance             1ms\r\n❯ flatten\r\n✔ flatten              1ms\r\n❯ join\r\n✔ join                 10ms\r\n❯ weld\r\n✔ weld                 6ms\r\n❯ simplify\r\n✔ simplify             5ms\r\n❯ resample\r\n✔ resample             1ms\r\n❯ prune\r\n✔ prune                1ms\r\n❯ sparse\r\n✔ sparse               1ms\r\n❯ textureCompress\r\n✔ textureCompress      0ms\r\n❯ draco\r\n✔ draco                7ms\r\n\ninfo: car-pickup.glb (37.6 KB) → car-pickup.glb (9.23 KB)",
+  "cliOutput": "❯ dedup\r\n✔ dedup                7ms\r\n❯ instance\r\n✔ instance             1ms\r\n❯ flatten\r\n✔ flatten              2ms\r\n❯ join\r\n✔ join                 13ms\r\n❯ weld\r\n✔ weld                 9ms\r\n❯ simplify\r\n✔ simplify             7ms\r\n❯ resample\r\n✔ resample             0ms\r\n❯ prune\r\n✔ prune                3ms\r\n❯ sparse\r\n✔ sparse               1ms\r\n❯ textureCompress\r\n✔ textureCompress      0ms\r\n❯ draco\r\n✔ draco                5ms\r\n\ninfo: car-hatchback.glb (35.03 KB) → car-hatchback.glb (9.04 KB)",
   "gates": {
     "fileSize": true,
     "textures": true,
@@ -121,6 +121,6 @@
     "drawCalls": true
   },
   "pass": true,
-  "savedPct": 75.5,
+  "savedPct": 74.2,
   "gateIssues": []
 }

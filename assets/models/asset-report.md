@@ -1,9 +1,9 @@
-# Asset report — D:\dshcreative\yen-neethi-26\assets\models\car-pickup.glb
+# Asset report — D:\dshcreative\yen-neethi-26\assets\models\car-hatchback.glb
 
 - **Verdict:** PASS
 - **Mode:** webp
-- **Size:** 0.04 MB -> 0.01 MB (75.5% saved)
-- **Triangles:** 616
+- **Size:** 0.03 MB -> 0.01 MB (74.2% saved)
+- **Triangles:** 556
 - **Draw calls (primitives):** 7
 - **Materials:** 7
 - **Textures:** none
