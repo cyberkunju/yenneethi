@@ -297,7 +297,13 @@ single visual deficit after shadows.
     896 triangles for the set, drawn through `js/vi-nature.js` as InstancedMesh — 350 instances
     in 10 draw calls. Placement keeps clear of the stage footprint and the causeway ramp.
     Evidence: `reports/screenshots/T1-2-beach-nature.png`.
-    Still to do: sand footprints, and replacing the procedural palm fronds with authored meshes.
+    ✅ **Authored palms** — `palm.glb` (312 tris): tapered 7.6 m trunk with ring bulges and a
+    lean, crown shaft, two coconuts, eight fronds at varied elevations each carrying six
+    leaflet pairs. Replaces the procedural cylinder + nine bent planes that rendered as flat
+    ribbons up close. 634 palms instanced in 5 draw calls. The first build was 638 tris and
+    pushed the scene from 712k to 1.03M triangles; this version lands at 897k.
+    Evidence: `reports/screenshots/palm-after.png`.
+    Still to do: sand footprints.
 13. **Interiors** — a handful of enterable shops (convenience store, bar, clothing) and the
     stage backstage.
 
