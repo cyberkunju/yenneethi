@@ -5750,5 +5750,24 @@ frame();
 <script src="js/vi-missions.js?v=1e"></script>
 <script src="js/vi-inspect.js?v=20"></script>
 <script src="js/vi-boot.js?v=10a"></script>
+<script>
+/* Service worker: caches the ~30 JS modules, ~20 GLB models, textures, HDRIs and
+   fonts so a repeat visit does not re-download all of it. Registered after load
+   so it never competes with the first paint. See sw.js for the strategy.
+   Skipped on file:// and on localhost dev servers, where a stale cache would
+   just get in the way of iterating. */
+(function () {
+  if (!('serviceWorker' in navigator)) return;
+  if (location.protocol !== 'https:' && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') return;
+  if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') return;
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').then(function (reg) {
+      console.log('sw: registered, scope', reg.scope);
+    }).catch(function (e) {
+      console.warn('sw: registration failed', e);
+    });
+  });
+})();
+</script>
 </body>
 </html>
