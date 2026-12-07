@@ -431,7 +431,12 @@ foley, no score.
    each with its own BPM, chord progression, drum pattern and lead timbre, synthesised live
    from oscillators and the shared noise buffer — no audio assets. Tuned with Q / `,` / `.` /
    mouse wheel, with a station banner and track title. Still missing: DJ voice and adverts.
-5. **Dynamic mission score.**
+5. ✅ **Dynamic mission score** — `js/vi-score.js`: three layers (pad / pulse / tension) on
+   separate gains, crossfaded from live state. PAD is always on; PULSE fades in with movement
+   speed; TENSION fades in with wanted heat and during missions. Four-bar D-minor progression
+   at 84 BPM, synthesised from oscillators, scheduled with a 100 ms look-ahead so timing does
+   not depend on frame rate. Yields to the radio while driving. Verified: heat 3 ramps the
+   tension layer to 0.70.
 6. ✅ **Master bus** — `installMasterBus()` in `game.html` runs when the AudioContext is
    created and redefines `ctx.destination` to return the bus input, so all fifteen existing
    `connect(a.destination)` call sites route through it without being edited. Chain is
