@@ -1620,11 +1620,29 @@ for (let i = -N; i <= N; i++) {
       const cx = i * P + ox + R(-1, 1), cz = j * P + oz + R(-1, 1);
       const p = (Math.random() * pals.length) | 0;
       const sm = bMat(p, Math.max(1, Math.round(w / 17.5)), Math.max(1, Math.round(h / 56)));
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [sm, sm, roofM, roofM, sm, sm]);
-      m.position.set(cx, h / 2 + 0.3, cz);
-      m.castShadow = m.receiveShadow = true;
-      m.userData.kind = 'bld';
-      scene.add(m); solids.push(m); targets.push(m);
+
+      /* Stepped massing. A single box gives the skyline no silhouette at all — every
+         tower is the same extruded rectangle, which is why the city read as a bar
+         chart. Splitting each tower into a shaft plus one or two setbacks costs two
+         extra boxes and ~2.4k triangles for the whole city, and the batcher still
+         merges them into one chunk because all tiers share the facade material. */
+      const tiers = h > 46 ? 3 : h > 28 ? 2 : 1;
+      const fracs = tiers === 3 ? [0.64, 0.21, 0.15] : tiers === 2 ? [0.76, 0.24] : [1.0];
+      let y = 0.3, tw = w, td = d;
+      for (let t = 0; t < tiers; t++) {
+        const th = h * fracs[t];
+        const m = new THREE.Mesh(new THREE.BoxGeometry(tw, th, td), [sm, sm, roofM, roofM, sm, sm]);
+        m.position.set(cx, y + th / 2, cz);
+        m.castShadow = m.receiveShadow = true;
+        m.userData.kind = 'bld';
+        scene.add(m); solids.push(m); targets.push(m);
+        y += th;
+        if (t < tiers - 1) { tw *= 0.80; td *= 0.80; }
+      }
+      // thin crown slab so the top tier does not end on a bare edge
+      const crown = new THREE.Mesh(new THREE.BoxGeometry(tw * 1.10, 0.7, td * 1.10), roofM);
+      crown.position.set(cx, y + 0.35, cz);
+      crown.castShadow = true; scene.add(crown);
 
       const pod = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 3.8, d + 0.6), entColMat);
       pod.position.set(cx, 2.0, cz); pod.castShadow = pod.receiveShadow = true;
@@ -1635,18 +1653,18 @@ for (let i = -N; i <= N; i++) {
 
       for (let a = 0; a < R(1, 4); a++) {
         const ac = new THREE.Mesh(new THREE.BoxGeometry(R(1.5, 4), R(1, 2.5), R(1.5, 4)), acM);
-        ac.position.set(cx + R(-w / 3, w / 3), h + 0.8 + 0.3, cz + R(-d / 3, d / 3));
+        ac.position.set(cx + R(-tw / 3, tw / 3), y + 1.1, cz + R(-td / 3, td / 3));
         ac.castShadow = true; scene.add(ac);
       }
       if (h > 40) {
         const an = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 12), acM);
-        an.position.set(cx, h + 6.3, cz); scene.add(an);
+        an.position.set(cx, y + 6.3, cz); scene.add(an);
         const bl = new THREE.Mesh(new THREE.SphereGeometry(0.35), neon[0]);
-        bl.position.set(cx, h + 12.4, cz); scene.add(bl);
+        bl.position.set(cx, y + 12.4, cz); scene.add(bl);
       }
       if (Math.random() < 0.45) {
-        const n = new THREE.Mesh(new THREE.BoxGeometry(w + 0.45, 0.5, d + 0.45), pick(neon));
-        n.position.set(cx, h - 2 + 0.3, cz); scene.add(n);
+        const n = new THREE.Mesh(new THREE.BoxGeometry(tw + 0.45, 0.5, td + 0.45), pick(neon));
+        n.position.set(cx, y - 2, cz); scene.add(n);
       }
     }
   }
