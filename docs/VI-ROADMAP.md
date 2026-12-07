@@ -7,6 +7,69 @@ which understated progress by ~5 phases and omitted every current defect).
 
 ---
 
+## HARDENING LOG (no new features — fixes and performance only)
+
+### H-1 · Vehicle glitches — DONE
+Three bugs, all affecting **every** vehicle in the fleet, not just the bus:
+
+1. **The wheels did not exist as separate nodes.** `gltf-transform optimize` runs a `join`
+   pass that merges meshes sharing a material. All four wheels of every vehicle use
+   Tires + rim_alloy, so all four were silently collapsed into a single `wheel_fl` mesh —
+   no wheel spin, no steering, and the merged mesh's origin sat at the front-left wheel.
+   Verified on all seven vehicles (`wheel_fl [2p 352t]` = 4 × 88 tris).
+   **Fix:** `tools/optimize-asset.mjs --keep-nodes` passes `--join-named false`. All seven
+   re-promoted; each now has 4 separate 88-tri wheel nodes and the game reports 4 spin
+   meshes + 2 steer pivots per car.
+2. **The hit box was scaled in all three axes.** `BoxGeometry(2.05 * carLen/4.45,
+   1.32 * carLen/4.45, carLen)` gave the 11 m bus a 5.07 m wide, 3.26 m tall box around a
+   2.46 × 2.54 m body. `normalizeCarModel` now records the real size as `userData.carSize`
+   and `makeGLBCar` builds the box from it. Bus box is now 3.23 × 3.01 × 11.
+3. **The exhaust plumes were at the Ferrari's rear.** Hardcoded `-2.14 m`, so an 11 m bus
+   had its nitro flames in the middle of the vehicle. Now `z = -carLen * 0.48`,
+   `y = carSize[1] * 0.22`. Bus exhaust sits at z = -5.28.
+   Evidence: `reports/screenshots/bus-fixed.png` (before: `bus-bug-before.png`).
+
+### H-2 · Palm fronds — DONE
+The leaflets were so narrow the whole tree read as a green wireframe. Rebuilt at 470 tris
+(was 312) with 9 fronds of wide leaflet quads (0.62 × 0.16 m) plus a leaning ring-bulged
+trunk and 3 coconuts. **Measured cost: zero** — hiding all 33 palm instances removes 497k
+triangles but changes FPS by 0.5, so the extra geometry is free.
+Evidence: `reports/screenshots/palm-fixed.png`.
+
+### H-3 · Where the low-end frame actually goes — MEASURED, NOT YET FIXED
+Three measurement tools added (`tools/yn-cpuprof.mjs`, `yn-throttle-ab.mjs`,
+`yn-throttle-sys.mjs`, `yn-throttle-graph.mjs`). Results at 4× CPU throttle, 1280×720:
+
+| Experiment | FPS | Draw calls |
+|---|---|---|
+| baseline | 5.1 | 355 |
+| post off | 4.1 | 361 |
+| shadows + post off | 6.2 | 327 |
+| game tick stopped | 5.7 | 353 |
+| **render stopped** | **22.0** | 333 |
+| all plain meshes hidden | 8.5 | 96 |
+| crowd + cars detached from graph | 7.9 | 175 |
+
+**Two conclusions that change the plan:**
+1. **Draw calls are not the bottleneck.** Removing 72% of them (345 → 96) moved 4.8 → 8.5 fps.
+2. **The render path is, and it is not draw submission.** With rendering stopped entirely the
+   game runs at 22 fps, so ~150 ms/frame is inside the render path even when almost nothing
+   is drawn. Detaching 95% of the scene graph (25,540 → 1,219 objects) only reached 7.9 fps.
+
+So the fixed cost is browser + three.js + composer overhead, multiplied by the throttle —
+not our content. Reaching 30 fps at 4× throttle would need a fundamentally different render
+path (single-pass forward, no composer), not more culling.
+
+### H-4 · Still open
+- The governor's panic path calls `setShadowsEnabled(false)`, which measured **0.6 fps** in
+  one window — eight times slower than leaving shadows on. Needs re-measurement; if real, the
+  rescue path can make a slow device worse before it makes it better.
+- Spatial streaming: the static batcher merges globally (`GLOBAL_IDX_LIMIT`), so its 90
+  chunks span the whole map and cannot be streamed by distance. Streaming needs the batcher
+  to bucket by cell only, which trades draw calls for cullability.
+
+---
+
 ## 0. Status at a glance
 
 | Area | State | Notes |
