@@ -221,19 +221,23 @@ single visual deficit after shadows.
    Note: intersections sit BETWEEN blocks at `(i*P + P/2, j*P + P/2)`, not at block centres.
 5. ✅ **Rooftop clutter** — AC units, water tanks and antennas as three InstancedMeshes, so
    the skyline has a ragged edge instead of a row of clean boxes.
+6. ✅ **Ocean waves** — the sea was a 4-vertex plane, so it could only ever be a flat sheet
+   with a scrolling normal map. Rebuilt as a 180×90 subdivided plane with the rotation baked
+   into the geometry and displaced by four summed Gerstner waves (34/21/12/7 m), with foam on
+   the crests. Evidence: `reports/screenshots/ocean-03.png`.
 
 **Remaining:**
-6. **Modular building kits** from Blender: Art-Deco hotels (South Beach), glass towers
+7. **Modular building kits** from Blender: Art-Deco hotels (South Beach), glass towers
    (Downtown), Mediterranean houses (Palm Grove), warehouses (Port). Trim sheets, window
    parallax / interior mapping. **Blocked: Blender MCP is not running** (addon on disk is
    outdated, expected protocol 18 — run `uvx mcp-for-blender install-addon`, then re-enable
    the addon and click Start MCP Server).
-7. **Landmarks** — YEN NEETHI stage, Ferris wheel, bridge, marina with yachts, lighthouse.
-8. **Streets** — working traffic signals, bus stops, parking meters, newspaper boxes.
-9. **Nature** — grass with variation and instanced clumps, beach sand with footprints,
-   dunes, mangroves, flowering shrubs, proper palm meshes.
-10. **Water** — ocean with FFT or Gerstner waves, shoreline foam, depth colour, reflections.
-11. **Interiors** — a handful of enterable shops (convenience store, bar, clothing) and the
+8. **Landmarks** — YEN NEETHI stage, Ferris wheel, bridge, marina with yachts, lighthouse.
+9. **Streets** — working traffic signals, bus stops, parking meters, newspaper boxes.
+10. **Nature** — grass with variation and instanced clumps, beach sand with footprints,
+    dunes, mangroves, flowering shrubs, proper palm meshes.
+11. **Shoreline foam** where the sea meets the beach (currently a hard seam).
+12. **Interiors** — a handful of enterable shops (convenience store, bar, clothing) and the
     stage backstage.
 
 **Gate:** each district graded ≥ 4/5 for Materials and Geometry on the `photoreal-scorecard`;
