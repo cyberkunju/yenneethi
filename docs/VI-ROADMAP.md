@@ -268,7 +268,12 @@ single visual deficit after shadows.
     water) and ✅ marina (`marina.glb`, 1,380 tris, 74 m pontoon with 26 piles and six
     moored yachts at (150, 392)). Both hand-placed via the `FIXED` array in
     `js/vi-buildings.js`. Evidence: `reports/screenshots/T1-2-{lighthouse,marina2,shoreline}.png`.
-    Still to build: Ferris wheel, the big bridge.
+    ✅ **Ferris wheel** — three-part composite at (-85, 300): `ferris-base.glb` (412 tris,
+    legs/hub/deck/booth), `ferris-rotor.glb` (2,304 tris, two 44 m rims, 16 spokes, pink and
+    cyan neon rings) and `ferris-gondola.glb` (144 tris, instanced 16x). The rotor spins about
+    Z while each cabin rides the rim unrotated so it hangs level. Evidence:
+    `reports/screenshots/T1-2-ferris.png`.
+    Still to build: the big bridge.
 11. **Streets** — ✅ traffic signals (`traffic-signal.glb`, 272 tris, mast arm + 3-lamp head
     + pedestrian signal + street-name blade), ✅ bus stops (`bus-stop.glb`, 244 tris,
     shelter with glass walls, bench and stop sign), ✅ parking meters (`parking-meter.glb`,
