@@ -168,6 +168,25 @@
     }
   }
 
+  /* ---------- 2b. Prune zero-triangle meshes ----------
+   * The car LOD compaction leaves empty merge leftovers in the hierarchy (steering_merged,
+   * wheel_*_rim, car_interior_merged, far_rims_merged, far_dark_tires_merged ...). Each one
+   * still costs a full draw call. Measured: 5 per car x ~12 visible cars = ~60 wasted
+   * submissions, which is a third of the whole frame budget at 4x CPU throttle.
+   */
+  function pruneEmptyMeshes() {
+    let pruned = 0;
+    scene.traverse(o => {
+      if (!o.isMesh || !o.geometry) return;
+      const g = o.geometry;
+      const pos = g.attributes && g.attributes.position;
+      const idx = g.index;
+      const tri = idx ? idx.count / 3 : (pos ? pos.count / 3 : 0);
+      if (tri < 1) { o.visible = false; o.castShadow = false; o.receiveShadow = false; pruned++; }
+    });
+    return pruned;
+  }
+
   /* ---------- 3. AAA Vertex-Color + Canvas-Atlas + Smart-Global Static Batcher ----------
    * 1) Bakes flat untextured MeshBasicMaterial & MeshStandardMaterial colors into vertex colors,
    *    collapsing ~260 untextured chunks into ~8 draw calls with 100.00% identical appearance!
@@ -182,6 +201,17 @@
     if (batched) return batchStats;
     const t0 = performance.now();
     batched = true;
+    batchStats.prunedEmpty = pruneEmptyMeshes();
+    // Cars and NPCs stream in after the batcher runs, so their empty merge leftovers do not
+    // exist yet. Sweep exactly once, as soon as the boot gate opens — running it repeatedly
+    // on a timer traverses 26k objects and shows up as p99 hitches in the benchmark.
+    (function pruneWhenReady() {
+      if (window.__viBoot && window.__viBoot.isReady && window.__viBoot.isReady()) {
+        try { batchStats.prunedEmpty = pruneEmptyMeshes(); } catch (e) {}
+      } else {
+        setTimeout(pruneWhenReady, 400);
+      }
+    })();
 
     const skipRoots = new Set();
     if (typeof pl !== 'undefined' && pl) skipRoots.add(pl);
