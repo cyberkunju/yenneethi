@@ -122,51 +122,32 @@
     m.needsUpdate = true;
   }
 
-  function prepare(root, kind) {
-    /* __noMerge keeps the static batcher (vi-perf.js isSkipped) from folding these
-       meshes into a shared static chunk. Without it the batcher swallows 4 of the 5
-       primitives and re-shades the survivors through its vertex-colour path, which
-       turned the limestone tower into a dark grey slab. 36 draw calls is a fair price
-       for six authored landmarks that actually read as architecture. */
-    root.userData.__noMerge = true;
-    root.traverse(function (o) {
-      if (!o.isMesh) return;
-      o.castShadow = true;
-      o.receiveShadow = true;
-      o.frustumCulled = true;
-      o.userData.kind = 'bld';
-      o.userData.__noMerge = true;
-      var mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (var i = 0; i < mats.length; i++) tuneMaterial(mats[i], o.name, kind);
-    });
-    return root;
+  /* ---- placement -------------------------------------------------------
+     Landmarks are placed as individual meshes, NOT InstancedMesh. Instancing was
+     tried and measured worse: an InstancedMesh has one bounding sphere covering
+     every instance, so all 32 landmark primitives are submitted every frame no
+     matter where the camera is. As individual meshes three.js frustum-culls them,
+     and at a street-level viewpoint only two or three landmarks are in view, so
+     the real cost is ~12 draw calls instead of a flat 32. */
+  var dummy = new THREE.Object3D();
+
+  function yawFor(slot) {
+    /* Deterministic per-slot yaw so the skyline does not look stamped. Slots are
+       keyed by their world position, so a reload is identical. Hand-placed
+       shoreline landmarks carry an explicit yaw instead. */
+    if (typeof slot.yaw === 'number') return slot.yaw;
+    var seed = Math.abs(Math.round(slot.x * 73856093 ^ slot.z * 19349663));
+    return ((seed % 4) * Math.PI) / 2;
   }
 
-  function place(slot, gltf) {
+  function registerFootprint(slot) {
     var V = VARIANTS[slot.kind];
     if (!V) return;
-
-    var root = prepare(gltf.scene.clone(true), slot.kind);
-
-    /* Deterministic per-slot yaw so the skyline does not look stamped.
-       Slots are keyed by their world position, so a reload is identical.
-       Hand-placed shoreline landmarks carry an explicit yaw instead. */
-    var yaw;
-    if (typeof slot.yaw === 'number') {
-      yaw = slot.yaw;
-    } else {
-      var seed = Math.abs(Math.round(slot.x * 73856093 ^ slot.z * 19349663));
-      yaw = ((seed % 4) * Math.PI) / 2;
-    }
-
-    root.position.set(slot.x, slot.y || 0, slot.z);
-    root.rotation.y = yaw;
-    scene.add(root);
-
-    /* Collision + minimap. The footprint is rotated by 90 deg multiples, so the
-       axis-aligned rect is just w/d swapped on odd quarter-turns. Shoreline pieces
-       (lighthouse rock, marina pontoon) sit in water the player cannot walk on, so
-       they opt out of collision but still show on the minimap. */
+    var yaw = yawFor(slot);
+    /* The footprint is rotated by 90 deg multiples, so the axis-aligned rect is
+       just w/d swapped on odd quarter-turns. Shoreline pieces (lighthouse rock,
+       marina pontoon) sit in water the player cannot walk on, so they opt out of
+       collision but still show on the minimap. */
     var swap = (Math.round(yaw / (Math.PI / 2)) % 2) === 1;
     var hw = (swap ? V.d : V.w) / 2;
     var hd = (swap ? V.w : V.d) / 2;
@@ -174,17 +155,34 @@
     if (!slot.noCollide && typeof cols !== 'undefined' && cols.push) cols.push(rect);
     if (typeof bldRects !== 'undefined' && bldRects.push) bldRects.push(rect);
     if (typeof MAPX !== 'undefined' && MAPX.blds) MAPX.blds.push([rect[0], rect[1], rect[2], rect[3], 'bld']);
+  }
 
-    /* Count what we actually added so __viBuildings.getStats() is honest. */
-    root.traverse(function (o) {
-      if (!o.isMesh) return;
-      stats.drawCalls += Array.isArray(o.material) ? o.material.length : 1;
-      var g = o.geometry;
-      if (g && g.index) stats.tris += g.index.count / 3;
-      else if (g && g.attributes.position) stats.tris += g.attributes.position.count / 3;
-    });
-    stats.landmarks++;
-    placed++;
+  function placeKind(kind, gltf, list) {
+    if (!list.length) return;
+    for (var n = 0; n < list.length; n++) {
+      var slot = list[n];
+      var root = gltf.scene.clone(true);
+      root.userData.__noMerge = true;
+      root.position.set(slot.x, slot.y || 0, slot.z);
+      root.rotation.y = yawFor(slot);
+      root.traverse(function (o) {
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        o.receiveShadow = true;
+        o.frustumCulled = true;
+        o.userData.kind = 'bld';
+        o.userData.__noMerge = true;   // keep the static batcher away
+        var mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (var i = 0; i < mats.length; i++) tuneMaterial(mats[i], o.name, kind);
+        stats.drawCalls++;
+        var g = o.geometry;
+        stats.tris += g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0);
+      });
+      scene.add(root);
+      registerFootprint(slot);
+      stats.landmarks++;
+      placed++;
+    }
   }
 
   /* ---- fallback ---------------------------------------------------------
@@ -223,10 +221,11 @@
   });
 
   Promise.all(pending).then(function () {
-    for (var s = 0; s < all.length; s++) {
-      var slot = all[s];
-      if (loaded[slot.kind]) place(slot, loaded[slot.kind]);
-      else fallback(slot);
+    for (var kind in kinds) {
+      if (!kinds.hasOwnProperty(kind)) continue;
+      var list = all.filter(function (s) { return s.kind === kind; });
+      if (loaded[kind]) placeKind(kind, loaded[kind], list);
+      else for (var f = 0; f < list.length; f++) fallback(list[f]);
     }
     console.log(
       'vi-buildings: ' + stats.landmarks + '/' + all.length + ' landmarks, ' +
