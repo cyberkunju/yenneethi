@@ -9,3 +9,6 @@ backend/uploads/*
 
 # CI evidence (uploaded as a build artifact, not committed)
 reports/ci/
+
+# production build output (built by tools/build.mjs, deployed by tools/deploy.mjs)
+dist/
