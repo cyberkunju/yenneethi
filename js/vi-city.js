@@ -355,13 +355,20 @@
 
   /* ---------- shared helpers for new districts ---------- */
   const grassTex = canvasTex(mk(256, 256, (g, W, H) => { g.fillStyle = '#4a6a34'; g.fillRect(0, 0, W, H); noiseFill(g, W, H, 9000, 0, ['#3d5c2b', '#56793c', '#5f8443', '#40612e', '#6b8a4a']); }), true, [1, 1]);
-  const lawnMat = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95, metalness: 0, color: lin(0xb8c4a8) });
+  const lawnMat = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95, metalness: 0, color: lin(0xd8e0c4) });
   const curbMat = new THREE.MeshStandardMaterial({ color: lin(0xb9b4ad), roughness: 0.85 });
   const curbs = [];
   function lawn(x0, z0, x1, z1, label) {
     const w = x1 - x0, d = z1 - z0;
-    const t = grassTex.clone(); t.needsUpdate = true; t.repeat.set(w / 10, d / 10);
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), lawnMat.clone()); m.material.map = t;
+    // Bake the tiling into the UVs instead of cloning the material per lawn. Cloning gave
+    // every lawn its own material (and its own GPU texture), so a view with many lawns in
+    // it cost one draw call each — the beach view measured 447 draw calls. With a shared
+    // material the static batcher merges all of them into one.
+    const geo = new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2);
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w / 10), uv.getY(i) * (d / 10));
+    uv.needsUpdate = true;
+    const m = new THREE.Mesh(geo, lawnMat);
     m.material.polygonOffset = true; m.material.polygonOffsetFactor = -1;
     m.position.set((x0 + x1) / 2, 0.035, (z0 + z1) / 2); m.receiveShadow = true; scene.add(m);
     curbs.push([x0, z0, x1, z0], [x0, z1, x1, z1], [x0, z0, x0, z1], [x1, z0, x1, z1]);
@@ -699,6 +706,74 @@
     }
   }
   const prev = window.__viceTick;
+  /* ---------- Instanced grass tufts on every lawn ----------
+   * The lawns were flat textured planes, which is why they read as green paint rather than
+   * grass. Crossed alpha-cut tufts give them real volume and break up the tiling. One
+   * InstancedMesh for the whole city. */
+  {
+    const tuftTex = canvasTex(mk(64, 64, (g, W, H) => {
+      g.clearRect(0, 0, W, H);
+      for (let i = 0; i < 30; i++) {
+        const x = R(4, W - 4), h = R(16, 58);
+        g.strokeStyle = `rgba(${R(58, 112) | 0},${R(108, 172) | 0},${R(48, 92) | 0},${R(0.55, 1).toFixed(2)})`;
+        g.lineWidth = R(1.4, 3.0);
+        g.beginPath(); g.moveTo(x, H);
+        g.quadraticCurveTo(x + R(-6, 6), H - h * 0.6, x + R(-11, 11), H - h);
+        g.stroke();
+      }
+    }), true, [1, 1]);
+    const tuftMat = new THREE.MeshStandardMaterial({
+      map: tuftTex, alphaTest: 0.42, side: THREE.DoubleSide,
+      roughness: 0.92, metalness: 0, color: lin(0xa8c088),
+      emissive: lin(0x1a2a10), emissiveIntensity: 0.35,
+    });
+    // two crossed quads per tuft, merged by hand (no merge helper in this module)
+    const tuftGeo = (() => {
+      const a = new THREE.PlaneGeometry(1, 1); a.translate(0, 0.5, 0);
+      const b = a.clone(); b.rotateY(Math.PI / 2);
+      const pa = a.attributes.position.array, pb = b.attributes.position.array;
+      const ua = a.attributes.uv.array, ub = b.attributes.uv.array;
+      const na = a.attributes.normal.array, nb = b.attributes.normal.array;
+      const ia = a.index.array, ib = b.index.array;
+      const pos = new Float32Array(pa.length + pb.length); pos.set(pa); pos.set(pb, pa.length);
+      const uv = new Float32Array(ua.length + ub.length); uv.set(ua); uv.set(ub, ua.length);
+      const nor = new Float32Array(na.length + nb.length); nor.set(na); nor.set(nb, na.length);
+      const idx = new Uint16Array(ia.length + ib.length); idx.set(ia);
+      const base = pa.length / 3;
+      for (let i = 0; i < ib.length; i++) idx[ia.length + i] = ib[i] + base;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
+      return g;
+    })();
+    const spots = [];
+    for (const L of MAPX.lawn) {
+      const [x0, z0, x1, z1] = L;
+      const area = (x1 - x0) * (z1 - z0);
+      const n = Math.min(420, Math.max(10, Math.round(area / 20)));
+      for (let k = 0; k < n; k++) {
+        spots.push([R(x0 + 1, x1 - 1), R(z0 + 1, z1 - 1), R(0.55, 1.25), R(0, Math.PI)]);
+      }
+    }
+    if (spots.length) {
+      const im = new THREE.InstancedMesh(tuftGeo, tuftMat, spots.length);
+      const o3 = new THREE.Object3D();
+      spots.forEach((p, i) => {
+        o3.position.set(p[0], 0.035, p[1]);
+        o3.rotation.set(0, p[3], 0);
+        o3.scale.set(p[2], p[2] * R(0.8, 1.3), p[2]);
+        o3.updateMatrix();
+        im.setMatrixAt(i, o3.matrix);
+      });
+      im.instanceMatrix.needsUpdate = true;
+      im.castShadow = false; im.receiveShadow = true;
+      im.frustumCulled = false;
+      scene.add(im);
+    }
+  }
+
   window.__viceTick = (dt, tt) => {
     if (prev) { try { prev(dt, tt); } catch (e) { console.warn(e); } }
     try {
