@@ -179,17 +179,25 @@ day, no weather, no ambient occlusion, no reflections on wet ground.
    metalness → 0.35, envMapIntensity → 1.6, fog ×1.55, so the environment map produces the
    streaked neon reflections. Evidence: `reports/screenshots/weather-01-night-rain.png`.
 3. ✅ Both exposed in the settings menu (13 rows) and persisted.
+4. ✅ **SSAO** — screen-space ambient occlusion from the scene depth buffer, inserted between
+   the scene pass and the bloom. Gated by preset (on for ultra/high, off for balanced/
+   performance) and the depth texture is only attached on desktop-class devices.
+   Evidence: `reports/screenshots/ssao-03-off-street.png` vs `ssao-04-on-sameview.png`.
 
 **Remaining:**
-4. **Cascaded shadow maps** (3 cascades) so distant buildings cast too.
-5. **SSAO / GTAO** and screen-space reflections on wet streets.
-6. **Motion blur** at speed, **DOF** in cutscenes, lens flare, film grain (grain and CA are
-   already in `OutputShader`).
-7. **Clustered / forward+ lighting** or baked light probes so hundreds of street lights and
+5. **Cascaded shadow maps** (3 cascades) so distant buildings cast too.
+6. **Screen-space reflections** on wet streets (the wet-road env reflection is already good).
+7. **Motion blur** at speed, **DOF** in cutscenes, lens flare (grain and CA are already in
+   `OutputShader`).
+8. **Clustered / forward+ lighting** or baked light probes so hundreds of street lights and
    neon signs cost little. **Never add/remove a light at runtime** (8-second freeze).
 
 **Gate:** day / dusk / night / rain captures for each district; no NaN frames; FPS within
 10 % of the current baseline.
+
+**Benchmark caveat:** `tools/yn-bench.mjs` swings 2× on a busy machine. Stray headless Chrome
+from a crashed run and a busy desktop browser both pollute it. Kill stray headless Chrome
+before trusting a number, and read trends across runs rather than single figures.
 
 ---
 
