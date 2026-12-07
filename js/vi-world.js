@@ -402,36 +402,51 @@
   /* ---------- 2. Sky, fog, IBL ---------- */
   const FOG = lin(0x4e4a62);
   scene.fog = new THREE.FogExp2(FOG, 0.0027);
+  // Sky palette is uniform-driven so the time-of-day system can retint the whole world
+  // (sky, sun, fill, fog, exposure) from one call instead of hardcoded sunset constants.
+  const skyU = {
+    sunDir: { value: SUN },
+    time: { value: 0 },
+    fogCol: { value: FOG },
+    hdr: { value: HDR ? 1 : 0 },
+    uHorizon: { value: new THREE.Color(1.0, 0.50, 0.38) },
+    uMid: { value: new THREE.Color(0.52, 0.26, 0.55) },
+    uZenith: { value: new THREE.Color(0.10, 0.10, 0.30) },
+    uSunGlow: { value: new THREE.Color(1.0, 0.42, 0.18) },
+    uCloudBase: { value: new THREE.Color(0.036, 0.012, 0.052) },
+    uCloudRim: { value: new THREE.Color(1.0, 0.28, 0.15) },
+    uStars: { value: 1.0 },
+    uCloudAmt: { value: 1.0 },
+  };
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { sunDir: { value: SUN }, time: { value: 0 }, fogCol: { value: FOG }, hdr: { value: HDR ? 1 : 0 } },
+    uniforms: skyU,
     vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-      varying vec3 vDir; uniform vec3 sunDir, fogCol; uniform float time, hdr;
+      varying vec3 vDir; uniform vec3 sunDir, fogCol;
+      uniform vec3 uHorizon, uMid, uZenith, uSunGlow, uCloudBase, uCloudRim;
+      uniform float time, hdr, uStars, uCloudAmt;
       float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
       float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 3; i++){ s += a * n2(p); p = p * 2.04 + 17.1; a *= 0.5; } return s; }
       void main(){
         vec3 d = normalize(vDir); float y = d.y, t = clamp(y, 0.0, 1.0);
-        vec3 hor = vec3(1.0, 0.50, 0.38), mid = vec3(0.52, 0.26, 0.55), zen = vec3(0.10, 0.10, 0.30);
-        vec3 c = mix(hor, mid, smoothstep(0.0, 0.16, t)); c = mix(c, zen, smoothstep(0.1, 0.62, t));
+        vec3 c = mix(uHorizon, uMid, smoothstep(0.0, 0.16, t)); c = mix(c, uZenith, smoothstep(0.1, 0.62, t));
         c = pow(c, vec3(2.2)) * 1.25;
         float sd = max(dot(d, sunDir), 0.0);
-        c += vec3(1.0, 0.42, 0.18) * pow(sd, 6.0) * 0.55 + vec3(1.0, 0.6, 0.3) * pow(sd, 60.0) * 1.6;
+        c += uSunGlow * pow(sd, 6.0) * 0.55 + uSunGlow * 1.4 * pow(sd, 60.0) * 1.6;
         c += vec3(1.0, 0.86, 0.62) * smoothstep(0.99955, 0.9998, sd) * 40.0;
         if (y > 0.0) {
           vec2 uv = d.xz / (y + 0.1) * 0.9 + vec2(time * 0.006, time * 0.002);
-          float n = fbm(uv * 1.3), cov = smoothstep(0.46, 0.76, n) * smoothstep(0.0, 0.1, y);
+          float n = fbm(uv * 1.3), cov = smoothstep(0.46, 0.76, n) * smoothstep(0.0, 0.1, y) * uCloudAmt;
           if (cov > 0.01) {
             float lit = pow(sd, 2.5);
-            vec3 base = vec3(0.036, 0.012, 0.052);
-            vec3 rim = vec3(1.0, 0.28, 0.15) * 2.2;
-            vec3 cl = mix(base, rim, clamp(lit * 1.3 + (1.0 - smoothstep(0.0, 0.35, y)) * 0.35, 0.0, 1.0));
+            vec3 cl = mix(uCloudBase, uCloudRim, clamp(lit * 1.3 + (1.0 - smoothstep(0.0, 0.35, y)) * 0.35, 0.0, 1.0));
             cl *= 0.72 + 0.56 * n2(uv * 3.9 + 4.0);
             c = mix(c, cl, cov * 0.88);
           }
-          float st = step(0.9975, h2(floor(d.xz / (y + 0.2) * 260.0))) * smoothstep(0.3, 0.7, y) * (1.0 - cov);
+          float st = step(0.9975, h2(floor(d.xz / (y + 0.2) * 260.0))) * smoothstep(0.3, 0.7, y) * (1.0 - cov) * uStars;
           c += st * 0.5;
         }
         c = mix(c, fogCol, smoothstep(0.05, -0.03, y));
@@ -446,6 +461,72 @@
   // fill drops and the image gains directional contrast instead of a uniform purple wash.
   scene.traverse(o => { if (o.isHemisphereLight) { o.intensity = 0.30; o.color = lin(0x9aa2d8); o.groundColor = lin(0x2c2a30); } });
   sun.intensity = 2.6; sun.color = lin(0xffa66a);
+
+  /* ---------- 2b. Time of day ----------
+   * One call retints the entire world: sun direction/colour/intensity, hemisphere fill, fog,
+   * sky palette, star and cloud amounts, and output exposure. Everything downstream (shadow
+   * pass, wet-road shader, bloom) reads from these, so there is a single source of truth.
+   */
+  let hemiLight = null;
+  scene.traverse(o => { if (o.isHemisphereLight) hemiLight = o; });
+
+  const TOD = {
+    dawn: {
+      sunDir: [0.62, 0.22, -0.75], sunColor: 0xffc9a0, sunInt: 2.2,
+      hemiSky: 0x8fa6d8, hemiGround: 0x3a3040, hemiInt: 0.34,
+      fog: 0x6a6478, fogDensity: 0.0031, exposure: 1.16,
+      horizon: [1.0, 0.62, 0.48], mid: [0.55, 0.42, 0.62], zenith: [0.14, 0.18, 0.38],
+      sunGlow: [1.0, 0.55, 0.30], cloudBase: [0.06, 0.03, 0.06], cloudRim: [1.0, 0.45, 0.28],
+      stars: 0.35, clouds: 1.0,
+    },
+    day: {
+      sunDir: [0.42, 0.82, -0.39], sunColor: 0xfff4e2, sunInt: 3.6,
+      hemiSky: 0x9fc4f0, hemiGround: 0x4a4438, hemiInt: 0.72,
+      fog: 0x9fb4c8, fogDensity: 0.0016, exposure: 1.14,
+      horizon: [0.82, 0.89, 0.97], mid: [0.46, 0.64, 0.90], zenith: [0.18, 0.38, 0.78],
+      sunGlow: [1.0, 0.95, 0.82], cloudBase: [0.46, 0.50, 0.58], cloudRim: [1.0, 0.98, 0.94],
+      stars: 0.0, clouds: 0.85,
+    },
+    dusk: {
+      sunDir: [0.55, 0.50, -0.80], sunColor: 0xffa66a, sunInt: 2.6,
+      hemiSky: 0x9aa2d8, hemiGround: 0x2c2a30, hemiInt: 0.30,
+      fog: 0x4e4a62, fogDensity: 0.0027, exposure: 1.22,
+      horizon: [1.0, 0.50, 0.38], mid: [0.52, 0.26, 0.55], zenith: [0.10, 0.10, 0.30],
+      sunGlow: [1.0, 0.42, 0.18], cloudBase: [0.036, 0.012, 0.052], cloudRim: [1.0, 0.28, 0.15],
+      stars: 1.0, clouds: 1.0,
+    },
+    night: {
+      sunDir: [-0.35, 0.62, 0.70], sunColor: 0x9fb6e8, sunInt: 0.55,
+      hemiSky: 0x2a3358, hemiGround: 0x14141c, hemiInt: 0.22,
+      fog: 0x14131f, fogDensity: 0.0034, exposure: 1.42,
+      horizon: [0.16, 0.14, 0.26], mid: [0.07, 0.07, 0.17], zenith: [0.02, 0.02, 0.07],
+      sunGlow: [0.35, 0.42, 0.70], cloudBase: [0.02, 0.02, 0.04], cloudRim: [0.30, 0.36, 0.60],
+      stars: 1.0, clouds: 0.7,
+    },
+  };
+  let timeOfDay = 'dusk';
+
+  function setTimeOfDay(name) {
+    const p = TOD[name] || TOD.dusk;
+    timeOfDay = TOD[name] ? name : 'dusk';
+    SUN.set(p.sunDir[0], p.sunDir[1], p.sunDir[2]).normalize();
+    sun.color = lin(p.sunColor);
+    sun.intensity = p.sunInt;
+    if (hemiLight) { hemiLight.color = lin(p.hemiSky); hemiLight.groundColor = lin(p.hemiGround); hemiLight.intensity = p.hemiInt; }
+    FOG.setHex(p.fog);
+    if (scene.fog) { scene.fog.color.copy(FOG); scene.fog.density = p.fogDensity; }
+    skyU.uHorizon.value.setRGB(p.horizon[0], p.horizon[1], p.horizon[2]);
+    skyU.uMid.value.setRGB(p.mid[0], p.mid[1], p.mid[2]);
+    skyU.uZenith.value.setRGB(p.zenith[0], p.zenith[1], p.zenith[2]);
+    skyU.uSunGlow.value.setRGB(p.sunGlow[0], p.sunGlow[1], p.sunGlow[2]);
+    skyU.uCloudBase.value.setRGB(p.cloudBase[0], p.cloudBase[1], p.cloudBase[2]);
+    skyU.uCloudRim.value.setRGB(p.cloudRim[0], p.cloudRim[1], p.cloudRim[2]);
+    skyU.uStars.value = p.stars;
+    skyU.uCloudAmt.value = p.clouds;
+    if (outPass) outPass.uniforms.exposure.value = p.exposure;
+    return timeOfDay;
+  }
+  function getTimeOfDay() { return timeOfDay; }
   const _glC = ren.getContext(), _dbg = _glC && _glC.getExtension && _glC.getExtension('WEBGL_debug_renderer_info');
   const _gName = (_dbg ? _glC.getParameter(_dbg.UNMASKED_RENDERER_WEBGL) : '') || '';
   const _isDiscrete = !('ontouchstart' in window) && /NVIDIA|GeForce|RTX|GTX|Radeon RX|Radeon Pro|Intel Arc|Apple M[1-9]/i.test(_gName);
@@ -795,5 +876,5 @@
       }
     } catch (e) { console.warn('vi world', e); }
   };
-  window.__viWorld = { composer, bloom, outPass, skyMat, roadMat, setPostMode, setMSAA, sizeComposer, getPostMode: () => postMode, setExposure: v => outPass && (outPass.uniforms.exposure.value = v), setShadowsEnabled, setShadowCadence, setShadowMapSize, getShadowCadence: () => shadowCadence, isShadowsEnabled: () => shadowEnabled, shadowRT };
+  window.__viWorld = { composer, bloom, outPass, skyMat, roadMat, setPostMode, setMSAA, sizeComposer, getPostMode: () => postMode, setExposure: v => outPass && (outPass.uniforms.exposure.value = v), setShadowsEnabled, setShadowCadence, setShadowMapSize, getShadowCadence: () => shadowCadence, isShadowsEnabled: () => shadowEnabled, shadowRT, setTimeOfDay, getTimeOfDay, TOD };
 })();
