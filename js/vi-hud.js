@@ -336,6 +336,7 @@
     <div class="pane" data-p="settings"><button class="vi-pane-x" type="button">✕ Close</button><div class="vi-h">Settings</div><div class="vi-set"></div></div>
     <div class="pane" data-p="game"><button class="vi-pane-x" type="button">✕ Close</button><div class="vi-h">Game</div><div class="vi-set" data-g></div></div>
     <div class="pane" data-p="saves"><button class="vi-pane-x" type="button">✕ Close</button><div class="vi-h" data-sv-h>Save &amp; Load</div><div class="vi-set" data-sv></div></div>
+    <div class="pane" data-p="keys"><button class="vi-pane-x" type="button">✕ Close</button><div class="vi-h">Key bindings</div><div class="vi-keys"></div></div>
     <div class="legend"><span>Select<span class="vi-key sq">⏎</span></span><span>Back<span class="vi-key sq">Esc</span></span></div>
   </div>`);
   document.body.appendChild(menu);
@@ -361,6 +362,7 @@
     if (pane === 'game') renderGame();
     if (pane === 'saves') renderSaves();
     if (pane === 'char') renderChars();
+    if (pane === 'keys') renderKeys();
   }
   addEventListener('vi-save-changed', () => { if (menuOpen) renderMenu(); });
   const CHARS = [['lucy', 'Lucy', 'Quick hands, quicker mouth. Knows every back road in Neon Coast.'], ['jason', 'Jason', 'Ex-army, white suit, short fuse. Drives like the car owes him money.']];
@@ -370,12 +372,70 @@
   }
   function pickChar(i) { if (window.__viChar) __viChar.setActive(CHARS[i][0], true); try { tone(880, 0.05, 0.05, 'triangle'); } catch (e) {} renderMenu(); }
   addEventListener('vi-char', e => { const w = $('#vi-title-art .who b', menu); if (w) w.textContent = (CHARS.find(c => c[0] === e.detail) || CHARS[0])[1].toUpperCase(); if (pane === 'char') renderChars(); });
+  /* ---------- Key bindings pane ----------
+     The game reads physical KeyboardEvent.code values, so a rebind is stored as
+     physical -> logical (see __viKeyRemap in game.html). This pane lists the logical
+     actions, shows which physical key currently drives each, and captures the next
+     keypress when a row is clicked. */
+  const REBINDABLE = [
+    ['KeyW', 'Move forward'], ['KeyS', 'Move back'], ['KeyA', 'Strafe left'], ['KeyD', 'Strafe right'],
+    ['Space', 'Jump / handbrake'], ['KeyF', 'Enter / exit vehicle'], ['KeyR', 'Reload'],
+    ['KeyC', 'Camera'], ['KeyM', 'Map'], ['KeyH', 'Horn'], ['KeyV', 'Walk / run'], ['KeyZ', 'Minimap zoom']
+  ];
+  let keyCapture = null;
+  function keyLabel(code) {
+    if (!code) return '—';
+    if (code === 'Space') return 'SPACE';
+    if (code === 'Escape') return 'ESC';
+    if (code === 'ShiftLeft' || code === 'ShiftRight') return 'SHIFT';
+    if (code.indexOf('Key') === 0) return code.slice(3);
+    if (code.indexOf('Digit') === 0) return code.slice(5);
+    if (code.indexOf('Arrow') === 0) return code.slice(5).toUpperCase();
+    return code;
+  }
+  function renderKeys() {
+    const box = $('.pane[data-p="keys"] .vi-keys', menu);
+    if (!box) return;
+    const remap = window.__viKeyRemap ? window.__viKeyRemap.get() : {};
+    const physOf = {};
+    for (const k in remap) if (remap[k]) physOf[remap[k]] = k;
+    box.innerHTML = REBINDABLE.map(([logical, label]) => {
+      const phys = physOf[logical] || logical;
+      const capturing = keyCapture === logical;
+      return `<div class="row ${capturing ? 'sel' : ''}" data-k="${logical}"><span>${label}</span><span class="val">${capturing ? 'PRESS A KEY…' : keyLabel(phys)}</span></div>`;
+    }).join('') + `<div class="row" data-k="__reset"><span>Reset to defaults</span><span class="val">›</span></div>`;
+  }
+  menu.addEventListener('click', e => {
+    const row = e.target.closest('.vi-keys .row');
+    if (!row) return;
+    const k = row.getAttribute('data-k');
+    if (k === '__reset') {
+      if (window.__viKeyRemap) window.__viKeyRemap.reset();
+      keyCapture = null;
+      renderKeys();
+      return;
+    }
+    keyCapture = k;
+    renderKeys();
+  });
+  // Capture phase so a rebind keypress never reaches the game's own keydown handler.
+  // stopImmediatePropagation, not stopPropagation: the game's listener is on the same
+  // target (window), and stopPropagation does not stop other listeners on the same object.
+  window.addEventListener('keydown', e => {
+    if (!keyCapture) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.code === 'Escape') { keyCapture = null; renderKeys(); return; }
+    if (window.__viKeyRemap) window.__viKeyRemap.bind(e.code, keyCapture);
+    keyCapture = null;
+    renderKeys();
+  }, true);
   function renderSettings() {
     const box = $('.pane[data-p="settings"] .vi-set', menu);
     box.innerHTML = SET_DEF.map((d, i) => {
       const v = SET[d.k], lab = d.l ? d.l[v] : '▮'.repeat(v) + '<i>' + '▯'.repeat(10 - v) + '</i>';
       return `<div class="row ${i === paneSel ? 'sel' : ''}" data-i="${i}"><span>${d.n}</span><span class="val"><i>‹</i>${lab}<i>›</i></span></div>`;
-    }).join('');
+    }).join('') + `<div class="row" data-open="keys"><span>Key bindings</span><span class="val">›</span></div>`;
   }
   const GAME_OPTS_STATIC = [
     ['Quick Save (Slot 1)', () => { if (window.__viSave) __viSave.save('slot1'); closeMenu(true); }],
@@ -492,7 +552,10 @@
   menuUl.addEventListener('click', e => { const li = e.target.closest('li'); if (li) activate(li.dataset.id); });
   menu.addEventListener('click', e => {
     if (e.target.closest('.vi-pane-x')) { pane = null; renderMenu(); return; }
+    const openRow = e.target.closest('[data-open]');
+    if (openRow) { pane = openRow.getAttribute('data-open'); paneSel = 0; renderMenu(); return; }
     const row = e.target.closest('.row'); if (!row) return;
+    if (row.closest('.vi-keys')) return;   // handled by the key-bindings listener
     const i = +row.dataset.i;
     if (pane === 'settings') { paneSel = i; changeSetting(i, e.target.textContent === '‹' ? -1 : 1); }
     if (pane === 'game') gameOpts()[i][1]();

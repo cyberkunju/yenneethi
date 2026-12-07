@@ -15,7 +15,7 @@
 <link rel="preload" as="image" href="assets/images/yn-logo.png">
 <title>YEN NEETHI 2K2VI · Neon Coast</title>
 <link rel="stylesheet" href="assets/font/fonts.css">
-<link rel="stylesheet" href="css/vi-hud.css?v=22a">
+<link rel="stylesheet" href="css/vi-hud.css?v=23a">
 <style>
   * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
   html, body {
@@ -4857,18 +4857,54 @@ window.addEventListener('mouseup', e => {
 });
 window.addEventListener('contextmenu', e => e.preventDefault());
 
+/* ---------- Key remapping ----------
+   The game reads physical KeyboardEvent.code values directly (keys.KeyW, e.code === 'KeyF').
+   Rather than rewrite every call site, the handler translates the physical code through
+   KEY_REMAP once at the top and then works with the logical code. A remapped key maps its
+   physical code to the default code it should act as; the original key maps to null so it
+   stops working. Persisted in localStorage under 'vi-keymap'. */
+const KEY_REMAP = (() => { try { return JSON.parse(localStorage.getItem('vi-keymap') || '{}'); } catch (e) { return {}; } })();
+function logicalCode(c) {
+  const m = KEY_REMAP[c];
+  return m === undefined ? c : m;   // null means "disabled"
+}
+window.__viKeyRemap = {
+  get: () => Object.assign({}, KEY_REMAP),
+  /* Bind physical `code` to act as `logical`. Any other physical key currently acting as
+     `logical` is disabled, and the default key for that action is disabled too, so an
+     action never ends up with two live bindings. Binding an action back to its own
+     default key clears the override entirely. */
+  bind(code, logical) {
+    for (const k in KEY_REMAP) if (KEY_REMAP[k] === logical) KEY_REMAP[k] = null;
+    delete KEY_REMAP[code];
+    if (code !== logical) {
+      KEY_REMAP[code] = logical;
+      KEY_REMAP[logical] = null;
+    }
+    try { localStorage.setItem('vi-keymap', JSON.stringify(KEY_REMAP)); } catch (e) {}
+    return this.get();
+  },
+  reset() {
+    for (const k in KEY_REMAP) delete KEY_REMAP[k];
+    try { localStorage.removeItem('vi-keymap'); } catch (e) {}
+    return {};
+  }
+};
+
 window.addEventListener('keydown', e => {
-  const fresh = !keys[e.code];
-  keys[e.code] = true;
-  if (e.code.startsWith('Arrow') || e.code === 'CapsLock') e.preventDefault();
+  const code = logicalCode(e.code);
+  if (!code) return;
+  const fresh = !keys[code];
+  keys[code] = true;
+  if (code.startsWith('Arrow') || code === 'CapsLock') e.preventDefault();
 
-  if (fresh && (e.code === 'KeyV' || e.code === 'CapsLock') && on && !S.inCar) toggleWalkRun();
-  if (fresh && e.code === 'KeyT' && on && !S.inCar) toggleScopeAttachment();
-  if (fresh && e.code === 'KeyC' && on) toggleCameraMode();
-  if (fresh && (e.code === 'KeyF' || e.code === 'KeyE') && on) tryToggleVehicle();
-  if (fresh && e.code === 'KeyH' && on && S.inCar) SFX.horn();
+  if (fresh && (code === 'KeyV' || code === 'CapsLock') && on && !S.inCar) toggleWalkRun();
+  if (fresh && code === 'KeyT' && on && !S.inCar) toggleScopeAttachment();
+  if (fresh && code === 'KeyC' && on) toggleCameraMode();
+  if (fresh && (code === 'KeyF' || code === 'KeyE') && on) tryToggleVehicle();
+  if (fresh && code === 'KeyH' && on && S.inCar) SFX.horn();
 
-  if (fresh && e.code === 'KeyM' && on) {
+  if (fresh && code === 'KeyM' && on) {
     S.mapOpen = !S.mapOpen;
     UI.mapModal.classList.toggle('open', S.mapOpen);
     if (S.mapOpen) {
@@ -4879,11 +4915,11 @@ window.addEventListener('keydown', e => {
       try { ren.domElement.requestPointerLock(); } catch (err) {}
     }
   }
-  if (fresh && e.code === 'KeyZ' && on) {
+  if (fresh && code === 'KeyZ' && on) {
     S.radarZoom = S.radarZoom === 1 ? 1.75 : 1;
     showMsg(`RADAR ZOOM ${S.radarZoom}X`, 1.0);
   }
-  if (e.code === 'Escape') {
+  if (code === 'Escape') {
     if (S.mapOpen) {
       S.mapOpen = false;
       UI.mapModal.classList.remove('open');
@@ -4893,15 +4929,15 @@ window.addEventListener('keydown', e => {
       ov.style.display = 'flex';
     }
   }
-  if (e.code === 'KeyR' && !S.inCar) reload();
-  if (e.code === 'Space' && !S.inCar && S.ground && on && !S.mapOpen && S.stam >= 12) {
+  if (code === 'KeyR' && !S.inCar) reload();
+  if (code === 'Space' && !S.inCar && S.ground && on && !S.mapOpen && S.stam >= 12) {
     S.stam = Math.max(0, S.stam - 14);
     S.vy = 6.6;
     S.ground = false;
     SFX.jump();
   }
 });
-window.addEventListener('keyup', e => { keys[e.code] = false; });
+window.addEventListener('keyup', e => { const c = logicalCode(e.code); if (c) keys[c] = false; });
 
 /* ---------- Responsive Mobile Touch Controls ---------- */
 const touchInput = { joyX: 0, joyY: 0, joyMag: 0, active: false };
@@ -5974,7 +6010,7 @@ frame();
 <script src="js/vi-street.js?v=1b"></script>
 <script src="js/vi-nature.js?v=1d"></script>
 <script src="js/vi-perf.js?v=21b"></script>
-<script src="js/vi-hud.js?v=22b"></script>
+<script src="js/vi-hud.js?v=23b"></script>
 <script src="js/vi-drive.js?v=11a"></script>
 <script src="js/vi-police.js?v=11b"></script>
 <script src="js/vi-character.js?v=13a"></script>

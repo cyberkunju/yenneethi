@@ -206,10 +206,12 @@ body.vi #ads-ring { border-color: rgba(255,255,255,.55) !important; box-shadow: 
 .vi-rows kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; padding: 0 6px; margin-right: 4px; border-radius: 5px;
   background: rgba(255,255,255,.9); color: #161823; font: 800 11px var(--vi-ui); }
 .vi-set { max-width: 760px; background: rgba(24,26,38,.72); border-radius: 10px; border: 1px solid var(--vi-line); overflow: hidden; }
-.vi-set .row { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,.06);
+/* The key-bindings pane reuses the same row layout, so give it the same box + flex rules. */
+.vi-keys { max-width: 760px; background: rgba(24,26,38,.72); border-radius: 10px; border: 1px solid var(--vi-line); overflow: hidden; }
+.vi-set .row, .vi-keys .row { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,.06);
   font: 500 14px var(--vi-ui); cursor: pointer; }
-.vi-set .row:hover, .vi-set .row.sel { background: rgba(255,255,255,.08); }
-.vi-set .val { display: flex; align-items: center; gap: 12px; font-weight: 700; }
+.vi-set .row:hover, .vi-set .row.sel, .vi-keys .row:hover, .vi-keys .row.sel { background: rgba(255,255,255,.08); }
+.vi-set .val, .vi-keys .val { display: flex; align-items: center; gap: 12px; font-weight: 700; }
 .vi-set .val i { font-style: normal; color: var(--vi-dim); font-weight: 500; }
 /* title lockup */
 #vi-title-art { position: absolute; right: 7vw; bottom: 16vh; text-align: right; pointer-events: none; display: none; }
