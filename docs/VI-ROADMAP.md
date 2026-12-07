@@ -66,56 +66,22 @@ Do not rebuild these. They work and they are measured.
 
 ## 3. TIER 0 — Blockers
 
-### T0-1 · Fix cast shadows (defect D-01) — **S**
-**Why:** no surface in the game is ever darkened by the sun. Objects float, the city has no
-depth, and every "AAA" claim is impossible while this is true. This is the single highest-value
-defect in the project.
+### T0-1 · Fix cast shadows (defect D-01) — **DONE (Phase 15)**
+Root cause: `WebGLRenderer` never uploads `directionalShadowMap` / `directionalShadowMatrix`
+in this render path (their GPU uniform cache stays empty), so the shader's shadow matrix is
+all-zero, `shadowCoord` is NaN, the frustum test fails and every surface reports "lit".
+Fixed with a self-owned shadow pass in `js/vi-world.js`: 1024² depth target, own ortho shadow
+camera + matrix, `MeshDepthMaterial` override, and `onBeforeCompile` injection into every PBR
+material. Verified: characters, cars, palms and buildings cast onto the pavement. 131 FPS.
 
-**Already ruled out** (do not re-test): shadow-map rendering (the map contains real geometry —
-read it back and it shows building silhouettes), `sun.shadow.matrix` (projects the player to
-UV 0.500/0.501, depth 0.398), shader uniforms (66/104 programs declare `directionalShadowMap`
-+ `directionalShadowMatrix`), `shadowMap.autoUpdate` on/off, `scene.autoUpdate` on/off,
-shadow cadence 1 vs 2, composer vs direct render, sun elevation.
+### T0-2 · Legal / IP sweep — **CANCELLED**
+The client has confirmed this is a non-commercial project for a small local event and that
+third-party assets and names may be used freely. No renaming, no licence work. Do not raise
+this again.
 
-**Where:** `js/vi-world.js` (composer + `ren.render` patch), `js/vi-perf.js` (`beforeRender`).
-
-**Suspects to test next, in order:**
-1. Render the scene with a **stock `EffectComposer`** (no custom bloom/OutputShader) and see
-   if shadows appear — isolates the custom pass chain.
-2. Render with the composer **disabled entirely** (`postMode='direct'` already tested — but
-   test with `ren.shadowMap.autoUpdate = true` *and* `scene.autoUpdate = true` *and* the
-   pruning pass removed, all at once).
-3. Add a **fresh `MeshStandardMaterial` ground + box** at runtime and check whether *that*
-   pair shadows — isolates material state from renderer state.
-4. If all fail: replace the shadow path with a **custom depth-map pass** written by hand
-   (render depth from the sun into a `WebGLRenderTarget`, sample it in `onBeforeCompile`).
-
-**Gate:** a screenshot where a car and a character cast a visible, correctly-oriented shadow
-onto the pavement, and toggling `sun.castShadow` produces a measurably different frame
-(mean luminance delta > 2 %).
-
----
-
-### T0-2 · Legal / IP sweep — **M**
-**Why:** the site is public. Four live trademark exposures.
-
-| Item | Where | Action |
-| --- | --- | --- |
-| `FERRARI 599` hero name | `game.html:1959`, `game.html:2205`, `vice-gta.js:233`, police dispatch, news feed, driver dialogue | Rename to a fictional marque (e.g. `VELOCE 599`); strip the prancing-horse badge from the GLB in Blender |
-| `LIBERTY PAWN` | `vi-city.js:183` | → `NEON PAWN` |
-| `VICE PHARMACY`, `VICE BEACH`, `VICE CITY CLASH` | `vi-city.js:183`, `vi-city.js:225`, `events-data.js:26` | → `COAST PHARMACY`, `COAST BEACH`, `NEON CLASH` |
-| **`Leonida`** (GTA VI's own state name) | `vi-city.js:11`, `vi-city.js:315`, `vi-world.js:6`, `vi-world.js:63`, `vice-strip.js:180`, `vice-strip.js:2319` | → `Neon Coast` |
-| `Pricedown Bl.otf` (commercial, no licence) | `assets/font/`, `css/vi-hud.css:153` | Swap for an open display face (e.g. Anton, Bebas Neue — already bundled) or buy the licence |
-| GTA-VI-style "VI" mark | title screen top-left | Replace with a YEN NEETHI mark |
-
-**Gate:** `grep -ri 'ferrari\|liberty\|vice city\|leonida\|pricedown'` over `game.html`,
-`js/`, `css/` returns zero player-visible hits; a licence file exists for every bundled font.
-
----
-
-### T0-3 · Verification rigour — **M**
+### T0-3 · Verification rigour — **NEXT**
 **Why:** the previous session shipped 13 phases without being able to see a frame. That must
-not happen again.
+not happen again, and every remaining milestone has to be graded.
 
 **What:**
 1. Implement `window.__INSPECT__` per `AGENTS.md` §3 — `ready`, `viewpoints[]`,
@@ -129,6 +95,44 @@ not happen again.
 
 **Gate:** `__INSPECT__.getStats()` returns real draw calls and triangles; every suite passes;
 a scorecard exists per viewpoint with screenshots attached.
+
+---
+
+## 3b. TIER 0.5 — Extreme cross-device performance
+
+**Why:** the client's standing requirement is that the game be smooth on *any* hardware —
+old phones, integrated GPUs, 4× CPU-throttled devices — **without** dropping graphics or
+functionality. Performance is a co-equal priority with visual quality, not a later phase.
+
+**Targets (all measured on the AMD Radeon iGPU via ANGLE/D3D11 unless stated):**
+
+| Scenario | Target |
+| --- | --- |
+| Desktop 1280×720, full HDR + bloom + shadows | ≥ 120 FPS |
+| Mobile landscape 844×390 | ≥ 90 FPS |
+| 4× CPU-throttled mobile (old-phone proxy) | ≥ 45 FPS, p99 ≤ 25 ms |
+| Worst-case stress (crowd ram → 6★ + helicopter) | no frame > 50 ms |
+| 1% low, all scenarios | ≥ 60 % of average |
+
+**Work items:**
+1. **Shadow pass cost** — the new sun shadow pass renders the scene a second time. Add
+   cadence throttling (every 2nd frame on integrated, every 3rd on mobile), a tighter
+   shadow frustum, and skip the pass entirely when the sun is off-screen.
+2. **Draw-call reduction** — `InstancedMesh` for the 49 parked cars with `setColorAt`;
+   merge remaining small materials; `BatchedMesh` where available.
+3. **Texture compression** — KTX2/Basis (ETC1S diffuse, UASTC normals) to cut VRAM and
+   bandwidth 4–6×; Draco already in use for geometry.
+4. **Allocation-free render loop** — audit for remaining per-frame `new` in `game.html`,
+   `vi-city.js`, `vi-police.js`.
+5. **Dynamic resolution scaling** — verify the governor actually holds the target on the
+   throttled profile; add RCAS/CAS sharpening so a 0.75× render still looks native.
+6. **Adaptive quality tiers** — one preset table driving shadows, post, crowd density,
+   draw distance, texture size and shadow cadence, resolved from a boot-time GPU benchmark.
+7. **Boot time** — currently ~10.5 s to `__viBoot.isReady()`. Target ≤ 6 s on desktop,
+   ≤ 9 s on mobile, with progressive asset streaming.
+
+**Gate:** every row of the table above met, measured with `tools/yn-profile.mjs` and
+`tools/yn-stress-profile.mjs`, with before/after numbers recorded in the commit message.
 
 ---
 
