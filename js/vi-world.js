@@ -255,7 +255,7 @@
       const raw = ren.render.bind(ren); rawRenderFn = raw; let inside = false;
       ren.render = function (s, c) {
         if (window.__viPerf && window.__viPerf.beforeRender) window.__viPerf.beforeRender(s, c);
-        if (s === scene && c === cam && !inside && composer && postMode !== 'direct') { inside = true; try { composer.render(); } finally { inside = false; } }
+        if (s === scene && c === cam && !inside && composer && postMode !== 'direct') { inside = true; try { renderSunShadow(); composer.render(); } finally { inside = false; } }
         else raw(s, c);
         if (window.__viPerf && window.__viPerf.afterRender) window.__viPerf.afterRender();
       };
@@ -265,6 +265,103 @@
     }
   } catch (e) { console.warn('composer failed, staying on direct render', e); composer = null; ren.toneMapping = THREE.ACESFilmicToneMapping; ren.outputEncoding = THREE.sRGBEncoding; }
   const HDR = !!composer;
+
+  /* ---------- 1b. Custom sun shadow pass ----------
+   * three.js's built-in shadow path is dead in this render pipeline. The shadow map itself
+   * renders correctly (read it back and it contains the city), sun.shadow.matrix is correct,
+   * and the material uniform *values* are correct — but WebGLRenderer never uploads
+   * directionalShadowMap / directionalShadowMatrix to the GPU (their uniform cache stays
+   * empty), so the shader's shadowCoord is all-zero, the frustum test fails and every surface
+   * reports "lit". Rather than fight the internals, this pass owns its own depth target,
+   * matrix and uniforms, and injects the sampling into every PBR material via onBeforeCompile.
+   */
+  const SHADOW_SIZE = 1024;
+  const SHADOW_SPAN = 54;
+  const shadowRT = new THREE.WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, {
+    minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+    format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
+  });
+  const shadowCam = new THREE.OrthographicCamera(-SHADOW_SPAN, SHADOW_SPAN, SHADOW_SPAN, -SHADOW_SPAN, 1, 400);
+  const shadowDepthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  const shadowMatrix = new THREE.Matrix4();
+  const shadowUniforms = {
+    uSunShadowMap: { value: shadowRT.texture },
+    uSunShadowMatrix: { value: shadowMatrix },
+    uSunShadowBias: { value: 0.0018 },
+    uSunShadowOn: { value: 1 },
+  };
+  const _shadowPatched = new WeakSet();
+  let _shadowSweep = 0;
+
+  function patchShadowMaterial(m) {
+    if (!m || _shadowPatched.has(m)) return;
+    if (!(m.isMeshStandardMaterial || m.isMeshPhysicalMaterial)) return;
+    _shadowPatched.add(m);
+    const prev = m.onBeforeCompile;
+    m.onBeforeCompile = function (shader, renderer) {
+      if (prev) prev.call(this, shader, renderer);
+      shader.uniforms.uSunShadowMap = shadowUniforms.uSunShadowMap;
+      shader.uniforms.uSunShadowMatrix = shadowUniforms.uSunShadowMatrix;
+      shader.uniforms.uSunShadowBias = shadowUniforms.uSunShadowBias;
+      shader.uniforms.uSunShadowOn = shadowUniforms.uSunShadowOn;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform mat4 uSunShadowMatrix;\nvarying vec4 vSunShadowCoord;')
+        .replace('#include <project_vertex>', 'vSunShadowCoord = uSunShadowMatrix * ( modelMatrix * vec4( transformed, 1.0 ) );\n#include <project_vertex>');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uSunShadowMap;\nuniform float uSunShadowBias;\nuniform float uSunShadowOn;\nvarying vec4 vSunShadowCoord;')
+        .replace('vec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;',
+          'float _sunSh = 1.0;\n' +
+          '{\n' +
+          '  vec3 sc = vSunShadowCoord.xyz / vSunShadowCoord.w;\n' +
+          '  if ( sc.x >= 0.0 && sc.x <= 1.0 && sc.y >= 0.0 && sc.y <= 1.0 && sc.z <= 1.0 ) {\n' +
+          '    float _sd = unpackRGBAToDepth( texture2D( uSunShadowMap, sc.xy ) );\n' +
+          '    _sunSh = mix( 1.0, step( sc.z - uSunShadowBias, _sd ), uSunShadowOn );\n' +
+          '  }\n' +
+          '}\n' +
+          'totalDiffuse *= _sunSh;\n' +
+          'totalSpecular *= _sunSh;\n' +
+          'vec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;');
+    };
+    m.needsUpdate = true;
+  }
+
+  function sweepShadowMaterials() {
+    scene.traverse(o => {
+      if (!o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (let i = 0; i < mats.length; i++) patchShadowMaterial(mats[i]);
+    });
+  }
+
+  function renderSunShadow() {
+    if ((_shadowSweep++ % 45) === 0) sweepShadowMaterials();
+    const px = (typeof S !== 'undefined' && S && S.pos) ? S.pos.x : 0;
+    const pz = (typeof S !== 'undefined' && S && S.pos) ? S.pos.z : 0;
+    const tx = Math.round(px), tz = Math.round(pz);
+    shadowCam.position.set(tx + SUN.x * 160, SUN.y * 160, tz + SUN.z * 160);
+    shadowCam.lookAt(tx, 0, tz);
+    shadowCam.updateMatrixWorld(true);
+    shadowCam.updateProjectionMatrix();
+    shadowMatrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+    shadowMatrix.multiply(shadowCam.projectionMatrix);
+    shadowMatrix.multiply(shadowCam.matrixWorldInverse);
+
+    const prevOverride = scene.overrideMaterial, prevBg = scene.background, prevFog = scene.fog;
+    const skyObj = (typeof sky !== 'undefined') ? sky : null;
+    const skyVis = skyObj ? skyObj.visible : null;
+    scene.overrideMaterial = shadowDepthMat;
+    scene.background = null;
+    scene.fog = null;
+    if (skyObj) skyObj.visible = false;
+    ren.setRenderTarget(shadowRT);
+    ren.clear();
+    ren.render(scene, shadowCam);   // shadowCam !== cam, so the patched render falls through to the raw renderer
+    ren.setRenderTarget(null);
+    scene.overrideMaterial = prevOverride;
+    scene.background = prevBg;
+    scene.fog = prevFog;
+    if (skyObj) skyObj.visible = skyVis;
+  }
 
   /* ---------- 2. Sky, fog, IBL ---------- */
   const FOG = lin(0x4e4a62);
