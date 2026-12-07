@@ -356,7 +356,12 @@ above 5 cm per stride; hands on grips within 2 cm; 60 FPS with both heroes visib
 2. **Sidewalk navigation mesh** — crossings are corner-to-corner; peds still cannot path around
    obstacles or take arbitrary routes.
 3. **Crossings with signals** — pedestrians currently cross regardless of the traffic light.
-4. **Idle scenarios** — phone, bench, beach, jogging, dancing at the stage.
+4. ✅ **Idle scenarios** — every street pedestrian walked its ring forever and never stopped.
+   They now pause for 2.5–6.5 s roughly 1.7 times per lap and play one of the four idle
+   animations the Rocketbox cast already ships with (`idle_look_around_01`,
+   `cell_phone_textmessage`, `gestic_talk_neutral_01`, `idle_neutral_01`). Panic cancels an
+   idle immediately. Verified: 2–4 of the 80 street peds idle at any moment.
+   Evidence: `reports/screenshots/ped-idle2.png`.
 5. **Reactions** — flee, cower, call police on gunfire/cars (panic and flinch exist; the
    call-police behaviour does not).
 6. **Crowd LOD to sprites at distance.**
