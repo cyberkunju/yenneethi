@@ -33,13 +33,29 @@
 
   /* ---------- 2. Quality Presets (Full graphics retained by default!) ---------- */
   const PRESETS = {
-    ultra:       { post: 'bloom',  msaa: 4, shadowMode: 'high',  drs: 'native', crowd: 'full',   maxPR: 1.5,  minPR: 1.0,  carDist: 210, carFar: 48, carShDist: 56, npcDist: 105, npcShDist: 32 },
-    high:        { post: 'bloom',  msaa: 0, shadowMode: 'smart', drs: 'auto',   crowd: 'full',   maxPR: 1.25, minPR: 0.85, carDist: 175, carFar: 38, carShDist: 44, npcDist: 92,  npcShDist: 26 },
-    balanced:    { post: 'bloom',  msaa: 0, shadowMode: 'smart', drs: 'auto',   crowd: 'medium', maxPR: 1.05, minPR: 0.72, carDist: 145, carFar: 30, carShDist: 34, npcDist: 72,  npcShDist: 20 },
-    performance: { post: 'direct', msaa: 0, shadowMode: 'fast',  drs: 'auto',   crowd: 'light',  maxPR: 1.0,  minPR: 0.62, carDist: 115, carFar: 24, carShDist: 26, npcDist: 55,  npcShDist: 14 }
+    ultra:       { post: 'bloom',  msaa: 4, shadowMode: 'high',  drs: 'native', crowd: 'full',   maxPR: 1.5,  minPR: 1.0,  carDist: 210, carFar: 48, carShDist: 56, npcDist: 105, npcShDist: 32, shadowSize: 2048, shadowCad: 1 },
+    high:        { post: 'bloom',  msaa: 0, shadowMode: 'smart', drs: 'auto',   crowd: 'full',   maxPR: 1.25, minPR: 0.85, carDist: 175, carFar: 38, carShDist: 44, npcDist: 92,  npcShDist: 26, shadowSize: 1024, shadowCad: 2 },
+    balanced:    { post: 'bloom',  msaa: 0, shadowMode: 'smart', drs: 'auto',   crowd: 'medium', maxPR: 1.05, minPR: 0.72, carDist: 145, carFar: 30, carShDist: 34, npcDist: 72,  npcShDist: 20, shadowSize: 768,  shadowCad: 3 },
+    performance: { post: 'direct', msaa: 0, shadowMode: 'fast',  drs: 'auto',   crowd: 'light',  maxPR: 1.0,  minPR: 0.62, carDist: 115, carFar: 24, carShDist: 26, npcDist: 55,  npcShDist: 14, shadowSize: 512,  shadowCad: 4 }
   };
 
+  // Boot-time CPU probe. GPU tier alone is not enough: a 4x-throttled phone and a desktop
+  // with the same iGPU need very different presets, because draw-call submission and the
+  // shadow pass are CPU-bound. ~3M sqrt iterations takes ~8 ms on a modern desktop core and
+  // ~35 ms at 4x throttle, which separates the two cleanly.
+  let cpuMs = 0;
+  try {
+    const t0 = performance.now();
+    let acc = 0;
+    for (let i = 0; i < 3000000; i++) acc += Math.sqrt(i) * 0.5;
+    cpuMs = performance.now() - t0;
+    if (acc < 0) cpuMs = 0;   // keep the loop from being optimised away
+  } catch (e) { cpuMs = 0; }
+
   function resolveAutoPreset() {
+    // A slow CPU cannot be rescued by lowering resolution, so it forces the low tier.
+    if (cpuMs > 26) return 'performance';
+    if (cpuMs > 16) return 'balanced';
     if (hwTier === 'discrete') return 'ultra';
     if (hwTier === 'integrated') return 'high';
     if (hwTier === 'mobile') return 'balanced';
@@ -65,6 +81,13 @@
 
   let curPR = Math.min(window.devicePixelRatio || 1, 1.25);
   let lastAppliedPR = -1;
+  // Adaptive quality: when resolution is already at the floor and the frame is still slow,
+  // the device cannot hold this tier at any resolution, so step the whole preset down.
+  // autoOverride stays null until the governor decides the device needs a lower tier.
+  let autoPresetKey = 'high';
+  let autoOverride = null;
+  let autoDowngrades = 0;
+  let slowHard = 0;
 
   function applyPR(pr) {
     const clamped = Math.max(0.55, Math.min(2.0, +pr.toFixed(2)));
@@ -77,7 +100,8 @@
 
   function applyConfig(save) {
     if (save) { try { localStorage.setItem('vi-perf-cfg', JSON.stringify(CFG)); } catch (e) {} }
-    const baseKey = CFG.preset === 'auto' ? resolveAutoPreset() : (PRESETS[CFG.preset] ? CFG.preset : 'high');
+    const baseKey = autoOverride || (CFG.preset === 'auto' ? resolveAutoPreset() : (PRESETS[CFG.preset] ? CFG.preset : 'high'));
+    autoPresetKey = baseKey;
     const P = PRESETS[baseKey];
     const dpr = window.devicePixelRatio || 1;
 
@@ -86,6 +110,10 @@
     const shMode = CFG.shadows === 'auto' ? P.shadowMode : CFG.shadows;
     EFF.shadowsOn = shMode !== 'off';
     EFF.shadowCadence = shMode === 'high' ? 1 : shMode === 'smart' ? 2 : 3;
+    // The custom sun-shadow pass renders the whole scene a second time, so its resolution
+    // and cadence are the two biggest shadow knobs on weak hardware.
+    EFF.shadowSize = P.shadowSize || 1024;
+    if (shMode === 'fast') { EFF.shadowCadence = P.shadowCad || 4; EFF.shadowSize = Math.min(EFF.shadowSize, 512); }
 
     const crMode = CFG.crowd === 'auto' ? P.crowd : CFG.crowd;
     EFF.crowdScale = crMode === 'full' ? 1.0 : crMode === 'medium' ? 0.75 : 0.55;
@@ -115,6 +143,11 @@
     if (window.__viWorld) {
       if (__viWorld.setMSAA) __viWorld.setMSAA(EFF.msaa);
       if (__viWorld.setPostMode) __viWorld.setPostMode(EFF.post);
+      // Drive the custom sun-shadow pass from the same preset: it renders the whole scene a
+      // second time, so its cadence is the single biggest shadow knob.
+      if (__viWorld.setShadowsEnabled) __viWorld.setShadowsEnabled(EFF.shadowsOn);
+      if (__viWorld.setShadowCadence) __viWorld.setShadowCadence(EFF.shadowCadence);
+      if (__viWorld.setShadowMapSize) __viWorld.setShadowMapSize(EFF.shadowSize || 1024);
     }
     ren.shadowMap.enabled = EFF.shadowsOn;
     ren.shadowMap.autoUpdate = false;
@@ -776,9 +809,9 @@
     if (cooldown > 0) { cooldown--; return; }
 
     // Smooth DRS targeting >= 52 FPS without jarring res snaps
-    if (emaMs > 20.5) { slowCnt++; fastCnt = 0; }
-    else if (emaMs < 14.5) { fastCnt++; slowCnt = 0; }
-    else { slowCnt = 0; fastCnt = 0; }
+    if (emaMs > 20.5) { slowCnt++; fastCnt = 0; } else { slowCnt = 0; fastCnt = 0; }
+    if (emaMs > 34) slowHard++; else slowHard = 0;
+    if (emaMs < 14.5) fastCnt++;
 
     if (slowCnt > 24) {
       slowCnt = 0; cooldown = 75;
@@ -786,6 +819,22 @@
         applyPR(Math.max(EFF.minPR, curPR - 0.10));
       } else if (EFF.shadowCadence < 3 && CFG.shadows === 'auto') {
         EFF.shadowCadence = 3;
+      } else if (emaMs > 34 && CFG.preset === 'auto' && autoDowngrades < 2 && slowHard > 180) {
+        // Resolution is already at the floor and the frame has been > 34 ms for ~3 s: this
+        // device cannot hold the tier at any resolution. Step down ONLY the cheap knobs —
+        // a full applyConfig() rebuilds the composer and reallocates render targets, which
+        // costs ~1 s and is far worse than the slow frames it is trying to fix.
+        autoDowngrades++;
+        slowHard = 0;
+        EFF.shadowCadence = Math.min(4, EFF.shadowCadence + 1);
+        if (window.__viWorld) {
+          if (__viWorld.setShadowCadence) __viWorld.setShadowCadence(EFF.shadowCadence);
+          if (__viWorld.setShadowMapSize) __viWorld.setShadowMapSize(Math.max(512, (EFF.shadowSize || 1024) >> 1));
+        }
+        EFF.crowdScale = Math.max(0.55, EFF.crowdScale * 0.8);
+        EFF.carDist = Math.round(EFF.carDist * 0.85);
+        EFF.npcDist = Math.round(EFF.npcDist * 0.85);
+        cooldown = 240;
       }
     } else if (fastCnt > 140) {
       fastCnt = 0; cooldown = 120;
@@ -861,8 +910,11 @@
         pr: curPR,
         hwTier,
         gpuStr,
+        cpuMs: +cpuMs.toFixed(1),
+        preset: autoPresetKey,
         post: EFF.post,
         shadowCadence: EFF.shadowCadence,
+        shadowSize: EFF.shadowSize || 1024,
         shadowsOn: EFF.shadowsOn,
         batched,
         batchStats

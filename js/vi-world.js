@@ -275,13 +275,14 @@
    * reports "lit". Rather than fight the internals, this pass owns its own depth target,
    * matrix and uniforms, and injects the sampling into every PBR material via onBeforeCompile.
    */
-  const SHADOW_SIZE = 1024;
   const SHADOW_SPAN = 54;
+  let SHADOW_SIZE = 1024;
   const shadowRT = new THREE.WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, {
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
     format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
   });
   const shadowCam = new THREE.OrthographicCamera(-SHADOW_SPAN, SHADOW_SPAN, SHADOW_SPAN, -SHADOW_SPAN, 1, 400);
+  shadowCam.layers.set(1);   // only meshes tagged as casters (see sweepShadowMaterials)
   const shadowDepthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   const shadowMatrix = new THREE.Matrix4();
   const shadowUniforms = {
@@ -292,6 +293,26 @@
   };
   const _shadowPatched = new WeakSet();
   let _shadowSweep = 0;
+  let _shadowFrame = 0;
+  let shadowEnabled = true;
+  let shadowCadence = 1;
+  let _shadowLastX = 1e9, _shadowLastZ = 1e9;
+
+  function setShadowsEnabled(on) {
+    shadowEnabled = !!on;
+    shadowUniforms.uSunShadowOn.value = on ? 1 : 0;
+    if (!on) { _shadowFrame = 0; }
+  }
+  function setShadowCadence(n) {
+    shadowCadence = Math.max(1, Math.min(6, n | 0));
+  }
+  // Re-allocating the depth target is expensive, so only do it when the size actually changes.
+  function setShadowMapSize(size) {
+    const s = Math.max(256, Math.min(2048, size | 0));
+    if (s === SHADOW_SIZE) return;
+    SHADOW_SIZE = s;
+    shadowRT.setSize(s, s);
+  }
 
   function patchShadowMaterial(m) {
     if (!m || _shadowPatched.has(m)) return;
@@ -330,10 +351,21 @@
       if (!o.material) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (let i = 0; i < mats.length; i++) patchShadowMaterial(mats[i]);
+      // Layer 1 = "casts a sun shadow". The shadow camera renders only this layer, so the
+      // depth pass skips the ~4,000 meshes that cannot cast instead of traversing and
+      // submitting all of them. This is the single biggest cost saver on weak CPUs.
+      if (o.isMesh || o.isSkinnedMesh) {
+        if (o.castShadow) o.layers.enable(1); else o.layers.disable(1);
+      }
     });
   }
 
   function renderSunShadow() {
+    if (!shadowEnabled) return;
+    // The sun follows the player, so the map must refresh while moving; but on integrated
+    // and mobile GPUs a 2-3 frame cadence is imperceptible (the sun moves < 1 texel per
+    // frame) and cuts the second full scene traversal by 50-67%.
+    if (shadowCadence > 1 && (_shadowFrame++ % shadowCadence) !== 0) return;
     if ((_shadowSweep++ % 45) === 0) sweepShadowMaterials();
     const px = (typeof S !== 'undefined' && S && S.pos) ? S.pos.x : 0;
     const pz = (typeof S !== 'undefined' && S && S.pos) ? S.pos.z : 0;
@@ -759,5 +791,5 @@
       }
     } catch (e) { console.warn('vi world', e); }
   };
-  window.__viWorld = { composer, bloom, outPass, skyMat, roadMat, setPostMode, setMSAA, sizeComposer, getPostMode: () => postMode, setExposure: v => outPass && (outPass.uniforms.exposure.value = v) };
+  window.__viWorld = { composer, bloom, outPass, skyMat, roadMat, setPostMode, setMSAA, sizeComposer, getPostMode: () => postMode, setExposure: v => outPass && (outPass.uniforms.exposure.value = v), setShadowsEnabled, setShadowCadence, setShadowMapSize, getShadowCadence: () => shadowCadence, isShadowsEnabled: () => shadowEnabled, shadowRT };
 })();

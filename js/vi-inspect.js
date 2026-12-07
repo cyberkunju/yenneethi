@@ -29,11 +29,11 @@
   let instrumented = false;
 
   function instrumentComposer() {
-    if (instrumented) return true;
     const composer = W && W.composer;
     if (!composer || !composer.passes || !composer.passes.length) return false;
     const rp = composer.passes[0];
     if (!rp || typeof rp.render !== 'function') return false;
+    if (rp.__inspected) { instrumented = true; return true; }
     const orig = rp.render.bind(rp);
     rp.render = function (renderer, writeBuffer, readBuffer, deltaTime, maskActive) {
       renderer.info.reset();
@@ -41,6 +41,7 @@
       stats.sceneCalls = renderer.info.render.calls;
       stats.sceneTris = renderer.info.render.triangles;
     };
+    rp.__inspected = true;
     // total across the whole frame, post passes included
     const origComposerRender = composer.render.bind(composer);
     composer.render = function () {
