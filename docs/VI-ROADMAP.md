@@ -387,7 +387,16 @@ bikes, boats. No part damage.
 2. **Fleet (rest)** — taxi, SUV, bus, sports, motorbike, boat, each with LODs, interior,
    working lights, paint variants. No real marques.
 3. **Part damage** — bumpers, doors, hood detach on hinges; glass shatter; wheel/tyre damage.
-4. **Skid marks** — continuous ribbon decals with fade (current ones are short dark quads).
+4. ✅ **Skid marks** — was a pool of 140 individual quads sharing one material: up to 140 draw
+   calls while drifting, no fade (the map slowly filled with permanent black rectangles), and
+   gaps at low frame rates. Now one InstancedBufferGeometry with 320 instances and ONE draw
+   call; each instance carries a birth time and the shader derives its age, so fading costs
+   zero CPU. Marks are stretched from the previous wheel position to the current one, making a
+   continuous ribbon, and sit on the real ground height via `gY(x,z)`.
+   Three bugs found: `smoothstep(1.0, 0.78, x)` is undefined in GLSL (edge0 > edge1) so
+   nothing drew; the marks were hardcoded to y = 0.022 and got buried under the 0.15 m
+   sidewalk; and the colour was darker than the wet asphalt it sat on, so it was invisible at
+   night. Evidence: `reports/screenshots/skid-final.png`.
 5. **Traffic AI** — lane graph, intersections with signals, lane changes, honking, reaction
    to sirens (pull over), accidents.
 6. **Cockpit camera** with dashboard.
