@@ -62,6 +62,69 @@
         { type: 'deliver', x: 0, z: 320, r: 22, desc: 'Deliver it to the stage' },
       ],
     },
+    /* ---- the second batch: these route the player through the authored landmarks
+       built in T1-2 (Ferris wheel, marina, causeway, port) so the world art is
+       actually visited rather than just looked at from the street. ---- */
+    {
+      id: 'boardwalk',
+      title: 'Boardwalk circuit',
+      brief: 'Ferris wheel to the marina',
+      reward: 3500,
+      steps: [
+        { type: 'reach', x: -85, z: 300, r: 22, desc: 'Reach the Ferris wheel' },
+        { type: 'reach', x: 150, z: 350, r: 26, desc: 'Reach the marina' },
+      ],
+    },
+    {
+      id: 'causeway',
+      title: 'Causeway run',
+      brief: 'Out to the lighthouse road',
+      reward: 3000,
+      steps: [
+        { type: 'reach', x: -240, z: 340, r: 24, desc: 'Reach the causeway ramp' },
+        { type: 'reach', x: 0, z: 320, r: 20, desc: 'Return to the stage' },
+      ],
+    },
+    {
+      id: 'portheist',
+      title: 'Port heist',
+      brief: 'Port of Vice',
+      reward: 6000,
+      steps: [
+        { type: 'steal', n: 1, desc: 'Carjack a vehicle' },
+        { type: 'deliver', x: 420, z: -120, r: 34, desc: 'Deliver it to the port' },
+      ],
+    },
+    {
+      id: 'sweep',
+      title: 'Downtown sweep',
+      brief: 'Clear the response',
+      reward: 7000,
+      steps: [
+        { type: 'kill', n: 3, who: 'cop', desc: 'Take down 3 officers' },
+        { type: 'reach', x: 0, z: 320, r: 20, desc: 'Reach the stage' },
+      ],
+    },
+    {
+      id: 'longhaul',
+      title: 'Long haul',
+      brief: 'Cross the city',
+      reward: 4500,
+      steps: [
+        { type: 'reach', x: -228, z: -228, r: 30, desc: 'Reach Westside' },
+        { type: 'reach', x: 228, z: 228, r: 30, desc: 'Reach East Bay' },
+      ],
+    },
+    {
+      id: 'standoff',
+      title: 'Standoff',
+      brief: 'Hold the line',
+      reward: 5500,
+      steps: [
+        { type: 'survive', secs: 40, desc: 'Survive 40 seconds' },
+        { type: 'reach', x: 0, z: 320, r: 20, desc: 'Reach the stage' },
+      ],
+    },
   ];
 
   let cur = null;          // { def, step, t0, progress }
