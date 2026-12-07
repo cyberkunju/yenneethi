@@ -104,6 +104,18 @@
     ren.setSize(innerWidth, innerHeight);
   }
 
+  /* Snapshot of the preset's own values so the panic path can be undone (see RECOVERY in
+     stepDRS). Taken at the end of every applyConfig, i.e. whenever the tier changes. */
+  const BASE = { shadowCadence: 2, shadowSize: 1024, crowdScale: 1, carDist: 175, npcDist: 92, post: 'bloom' };
+  function snapshotBase() {
+    BASE.shadowCadence = EFF.shadowCadence;
+    BASE.shadowSize = EFF.shadowSize || 1024;
+    BASE.crowdScale = EFF.crowdScale;
+    BASE.carDist = EFF.carDist;
+    BASE.npcDist = EFF.npcDist;
+    BASE.post = EFF.post;
+  }
+
   function applyConfig(save) {
     if (save) { try { localStorage.setItem('vi-perf-cfg', JSON.stringify(CFG)); } catch (e) {} }
     const baseKey = autoOverride || (CFG.preset === 'auto' ? resolveAutoPreset() : (PRESETS[CFG.preset] ? CFG.preset : 'high'));
@@ -178,6 +190,7 @@
       }
     }
   }
+  snapshotBase();
 
   /* ---------- 2b. Prune zero-triangle meshes ----------
    * The car LOD compaction leaves empty merge leftovers in the hierarchy (steering_merged,
@@ -838,6 +851,7 @@
 
   /* ---------- 6. Adaptive Dynamic Resolution Scaling (DRS) Governor ---------- */
   let emaMs = 16.7, slowCnt = 0, fastCnt = 0, cooldown = 0, warmFrames = 45, panicFrames = 0;
+  let panicLevel = 0, recoverFrames = 0;
   let dispFps = 60, fpsAccT = 0, fpsAccN = 0;
 
   // Sleek optional GTA-style live FPS + GPU telemetry pill
@@ -874,6 +888,12 @@
     }
 
     if (!EFF.drsEnabled || document.hidden) return;
+    /* The loading screen and the title menu are not gameplay: they run at whatever rate the
+       asset pipeline allows. Letting the governor see those frames made it fire the panic
+       path before the player had even pressed START — measured panicLevel 1 on an unthrottled
+       desktop, i.e. the shadow map was already halved and the cadence already at 4 on the
+       first frame of play. Hold the governor off until the run actually begins. */
+    if (window.__viHud && window.__viHud.state && !window.__viHud.state.started) { warmFrames = 45; return; }
     if (warmFrames > 0) { warmFrames--; return; }
     if (cooldown > 0) { cooldown--; return; }
 
@@ -897,10 +917,12 @@
       panicFrames = 0;
       if (EFF.shadowCadence < 4 && CFG.shadows === 'auto') {
         EFF.shadowCadence = 4;
+        EFF.shadowSize = 512;
         if (window.__viWorld) {
           if (__viWorld.setShadowCadence) __viWorld.setShadowCadence(4);
           if (__viWorld.setShadowMapSize) __viWorld.setShadowMapSize(512);
         }
+        panicLevel = Math.max(panicLevel, 1);
         cooldown = 40;
         return;
       }
@@ -909,6 +931,7 @@
         EFF.crowdScale = Math.max(0.5, EFF.crowdScale * 0.75);
         EFF.carDist = Math.round(EFF.carDist * 0.8);
         EFF.npcDist = Math.round(EFF.npcDist * 0.8);
+        panicLevel = Math.max(panicLevel, 2);
         cooldown = 60;
         return;
       }
@@ -918,10 +941,42 @@
       if (window.__viWorld && __viWorld.setPostMode && EFF.post !== 'direct') {
         EFF.post = 'direct';
         try { __viWorld.setPostMode('direct'); } catch (e) {}
+        panicLevel = Math.max(panicLevel, 3);
         cooldown = 60;
         return;
       }
       if (curPR > EFF.minPR + 0.03) { applyPR(EFF.minPR); cooldown = 40; return; }
+    }
+
+    /* RECOVERY — the panic path used to be one-way. A laptop that came off battery saver, a
+       machine whose background app finished, or a device that was only briefly stalled all
+       stayed permanently degraded: bloom never came back and the shadow map stayed at 512
+       even at 120 fps. Walk the panic level back down after a sustained fast window. The
+       40 ms panic threshold against a 13.5 ms recovery threshold is a wide hysteresis band,
+       so a device sitting near the boundary cannot oscillate (each shadow-map resize costs
+       a frame, and each post-mode flip costs a composer rebuild). */
+    if (emaMs < 13.5) recoverFrames++; else recoverFrames = 0;
+    if (recoverFrames > 300 && panicLevel > 0) {
+      recoverFrames = 0;
+      panicLevel--;
+      cooldown = 90;
+      if (panicLevel < 3 && EFF.post === 'direct' && BASE.post !== 'direct' && window.__viWorld && __viWorld.setPostMode) {
+        EFF.post = BASE.post;
+        try { __viWorld.setPostMode(BASE.post); } catch (e) { }
+      }
+      if (panicLevel < 2) {
+        EFF.crowdScale = BASE.crowdScale;
+        EFF.carDist = BASE.carDist;
+        EFF.npcDist = BASE.npcDist;
+        autoDowngrades = 0;
+      }
+      if (panicLevel < 1 && CFG.shadows === 'auto' && window.__viWorld) {
+        EFF.shadowCadence = BASE.shadowCadence;
+        EFF.shadowSize = BASE.shadowSize;
+        if (__viWorld.setShadowCadence) __viWorld.setShadowCadence(BASE.shadowCadence);
+        if (__viWorld.setShadowMapSize) __viWorld.setShadowMapSize(BASE.shadowSize);
+      }
+      return;
     }
 
     if (slowCnt > 24) {
@@ -1079,7 +1134,8 @@
         batched,
         batchStats,
         texWarmed,
-        texPending: texQueue ? texQueue.length - texIdx : 0
+        texPending: texQueue ? texQueue.length - texIdx : 0,
+        panicLevel
       };
     }
   };
