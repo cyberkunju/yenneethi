@@ -899,7 +899,7 @@
 <script src="assets/vendor/three/ShaderPass.js"></script>
 <script src="assets/vendor/three/CopyShader.js"></script>
 <script src="assets/vendor/three/LuminosityHighPassShader.js"></script>
-<script src="js/events-data.js"></script><script src="js/perf.js"></script><script src="js/static-merge.js"></script>
+<script src="js/events-data.js"></script><script src="js/perf.js"></script><script src="js/vi-cars.js?v=1b"></script><script src="js/static-merge.js"></script>
 <script>
 'use strict';
 
@@ -2585,22 +2585,35 @@ if (window.THREE && THREE.GLTFLoader) {
   const loadP = url => new Promise(res => gltfLoader.load(url, g => res(g.scene), undefined, () => res(null)));
   const lodPromise = Promise.all([loadP('assets/models/ferrari-mid-opt.glb'), loadP('assets/models/ferrari-far-opt.glb')]).then(([mid, far]) => {
     try { if (mid) { CAR_LOD = compactCarLOD(normalizeCarModel(mid), false); if (far) CAR_FAR = compactCarLOD(normalizeCarModel(far, CAR_LOD), true); } } catch (e) { console.warn('car LOD setup failed', e); }
-    // background fleet: loaded before bootWorldCars so the first spawn already has variety
+    // background fleet: built before bootWorldCars so the first spawn already has variety
     return Promise.all([
-      ['car-sedan', 4.4], ['car-van', 5.2], ['car-pickup', 5.0],
-      ['car-suv', 4.7], ['car-hatchback', 3.9], ['car-bus', 11.0],
-      ['car-taxi', 4.6, TAXI_PAINT]
-    ].map(([n, len, fixed]) =>
-      loadP('assets/models/' + n + '.glb').then(scene => {
+      ['sedan', 4.60], ['van', 5.20], ['pickup', 5.40],
+      ['suv', 4.80], ['hatch', 4.05], ['bus', 12.0],
+      ['taxi', 4.70, TAXI_PAINT]
+    ].map(([kind, len, fixed]) => {
+      /* The fleet used to be seven ~570-triangle GLBs — a 96-vertex box for the sedan
+         body, 48 for the bus — which is why the traffic read as flat slabs next to the
+         57K-triangle Ferrari. js/vi-cars.js builds a lofted body shell, a separate
+         greenhouse with real windshield rake, wheel arches, bumpers and lamp lenses
+         instead. The GLB is still the fallback if the builder is missing. */
+      try {
+        if (typeof window.__viBuildCar === 'function') {
+          const m = normalizeCarModel(window.__viBuildCar(kind), null, len, FLEET_YAW_FIX);
+          if (fixed) m.userData.fixedPaint = fixed;
+          CAR_FLEET.push(m);
+          return Promise.resolve(null);
+        }
+      } catch (e) { console.warn('procedural fleet ' + kind + ' failed, falling back to GLB', e); }
+      return loadP('assets/models/car-' + (kind === 'hatch' ? 'hatchback' : kind) + '.glb').then(scene => {
         if (!scene) return null;
         try {
           const m = normalizeCarModel(scene, null, len, FLEET_YAW_FIX);
           if (fixed) m.userData.fixedPaint = fixed;
           CAR_FLEET.push(m);
-        } catch (e) { console.warn('fleet ' + n + ' failed', e); }
+        } catch (e) { console.warn('fleet ' + kind + ' failed', e); }
         return null;
-      })
-    ));
+      });
+    }));
   }).then(() => { console.log('car fleet: ' + CAR_FLEET.length + ' models'); });
   gltfLoader.load('assets/models/ferrari-hero-opt.glb',
     gltf => { try { CAR_TEMPLATE = compactCarLOD(normalizeCarModel(gltf.scene), false); } catch (err) { console.warn('GLB car setup failed, using built-in cars.', err); } lodPromise.then(bootWorldCars); },
