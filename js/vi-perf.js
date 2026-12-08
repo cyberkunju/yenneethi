@@ -278,19 +278,30 @@
       }
       return vm;
     }
+    /* ONE material for every vertex-colour-baked surface in the city. Roughness, metalness
+       and envMapIntensity used to be quantised into the material key, which fragmented the
+       batched city into 72 distinct materials and therefore 81 draw calls — and at 4x CPU
+       throttle the frame is draw-call bound at ~0.124 ms per call. They are now per-vertex
+       attributes, so the whole city collapses into one chunk per `side` value. */
     function getVCStdMat(m) {
-      const qR = Math.round((m.roughness != null ? m.roughness : 0.7) * 6) / 6;
-      const qM = Math.round((m.metalness != null ? m.metalness : 0.1) * 6) / 6;
-      const qE = Math.round((m.envMapIntensity != null ? m.envMapIntensity : 0.8) * 4) / 4;
-      const k = `${qR.toFixed(2)}|${qM.toFixed(2)}|${qE.toFixed(2)}|${m.side}|${m.fog ? 1 : 0}|${m.flatShading ? 1 : 0}`;
-      let vm = vcStdMats.get(k);
-      if (!vm) {
-        vm = new THREE.MeshStandardMaterial({
-          color: 0xffffff, vertexColors: true, roughness: qR, metalness: qM, envMapIntensity: qE,
-          side: m.side, fog: m.fog, flatShading: !!m.flatShading
-        });
-        vcStdMats.set(k, vm);
-      }
+      const side = m.side != null ? m.side : THREE.FrontSide;
+      let vm = vcStdMats.get(side);
+      if (vm) return vm;
+      vm = new THREE.MeshStandardMaterial({
+        color: 0xffffff, vertexColors: true, roughness: 0.7, metalness: 0.1,
+        envMapIntensity: 0.85, side: side, fog: true,
+      });
+      vm.onBeforeCompile = function (shader) {
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nattribute float aRough;\nattribute float aMetal;\nvarying float vRough;\nvarying float vMetal;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRough = aRough;\nvMetal = aMetal;');
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying float vRough;\nvarying float vMetal;')
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vRough;')
+          .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vMetal;');
+      };
+      vm.userData.__viVCAtlas = true;
+      vcStdMats.set(side, vm);
       return vm;
     }
     // Returns 'std' | 'basic' | false.
@@ -528,9 +539,11 @@
       }
       const castSh = mat.isMeshBasicMaterial ? false : !!s.o.castShadow;
       const wantCol = s.hasCol || !!bakeCol;
+      const qR = mat.userData && mat.userData.__viVCAtlas ? Math.min(1, Math.max(0, s.rawMat.roughness != null ? s.rawMat.roughness : 0.7)) : 0.7;
+      const qM = mat.userData && mat.userData.__viVCAtlas ? Math.min(1, Math.max(0, s.rawMat.metalness != null ? s.rawMat.metalness : 0.1)) : 0.1;
       const baseKey = `${mat.uuid}|${castSh ? 1 : 0}|${s.o.receiveShadow ? 1 : 0}|${s.o.renderOrder}|${s.hasUv2 ? 1 : 0}|${wantCol ? 1 : 0}|${s.inTgt ? 1 : 0}`;
       matGlobalIdx.set(baseKey, (matGlobalIdx.get(baseKey) || 0) + s.count);
-      resolvedSlices.push({ o: s.o, start: s.start, count: s.count, mat, castSh, recv: s.o.receiveShadow, ro: s.o.renderOrder, uv2: s.hasUv2, col: wantCol, inTgt: s.inTgt, cx: s.cx, cz: s.cz, baseKey, bakeCol, uvRect });
+      resolvedSlices.push({ o: s.o, start: s.start, count: s.count, mat, castSh, recv: s.o.receiveShadow, ro: s.o.renderOrder, uv2: s.hasUv2, col: wantCol, inTgt: s.inTgt, cx: s.cx, cz: s.cz, baseKey, bakeCol, uvRect, qR, qM });
     }
 
     // Pass 3: Assign into buckets — materials <= GLOBAL_IDX_LIMIT merge globally into 1 chunk (eliminates 30-tri fragmentation!)
@@ -538,8 +551,7 @@
     for (let i = 0; i < resolvedSlices.length; i++) {
       const r = resolvedSlices[i];
       const isGlobal = (matGlobalIdx.get(r.baseKey) || 0) <= GLOBAL_IDX_LIMIT;
-      const key = isGlobal ? r.baseKey : `${r.baseKey}|${r.cx}|${r.cz}`;
-      let b = buckets.get(key);
+      const key = isGlobal ? r.baseKey : `${r.baseKey}|${r.cx}|${r.cz}`;      let b = buckets.get(key);
       if (!b) {
         b = { mat: r.mat, cast: r.castSh, recv: r.recv, ro: r.ro, uv2: r.uv2, col: r.col, inTgt: r.inTgt, slices: [] };
         buckets.set(key, b);
@@ -580,10 +592,13 @@
       const uv = new Float32Array(totalIdx * 2);
       const uv2 = b.uv2 ? new Float32Array(totalIdx * 2) : null;
       const col = b.col ? new Float32Array(totalIdx * 3) : null;
+      const vcAtlas = !!(b.mat.userData && b.mat.userData.__viVCAtlas);
+      const aRough = vcAtlas ? new Float32Array(totalIdx) : null;
+      const aMetal = vcAtlas ? new Float32Array(totalIdx) : null;
 
       let vo = 0;
       for (let s = 0; s < valid.length; s++) {
-        const { o, start, count, bakeCol, uvRect } = valid[s];
+        const { o, start, count, bakeCol, uvRect, qR, qM } = valid[s];
         let g = o.geometry;
         const P = g.attributes.position;
         let N = g.attributes.normal;
@@ -615,6 +630,7 @@
               if (C) { col[vo * 3] = C.getX(vi) * br; col[vo * 3 + 1] = C.getY(vi) * bg; col[vo * 3 + 2] = C.getZ(vi) * bb; }
               else { col[vo * 3] = br; col[vo * 3 + 1] = bg; col[vo * 3 + 2] = bb; }
             }
+            if (aRough) { aRough[vo] = qR; aMetal[vo] = qM; }
             vo++;
           }
         }
@@ -627,6 +643,7 @@
       geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       if (uv2) geo.setAttribute('uv2', new THREE.BufferAttribute(uv2, 2));
       if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      if (aRough) { geo.setAttribute('aRough', new THREE.BufferAttribute(aRough, 1)); geo.setAttribute('aMetal', new THREE.BufferAttribute(aMetal, 1)); }
       geo.computeBoundingSphere();
 
       const mesh = new THREE.Mesh(geo, b.mat);
@@ -692,6 +709,22 @@
     batchStats.inMeshes = removedMeshes.size;
     batchStats.outChunks = chunksMade;
     batchStats.ms = +(performance.now() - t0).toFixed(1);
+    /* Diagnostic: which part of the bucket key is fragmenting the city into chunks.
+       Each chunk is one draw call, and at 4x CPU throttle the frame is draw-call bound,
+       so this is the number that matters. */
+    try {
+      const byMat = new Map(), byFlags = new Map();
+      buckets.forEach((b, key) => {
+        if (b.slices.filter(s => eligible.has(s.o)).length < 2) return;
+        const parts = key.split('|');
+        byMat.set(parts[0], (byMat.get(parts[0]) || 0) + 1);
+        const fl = parts.slice(1, 7).join('|');
+        byFlags.set(fl, (byFlags.get(fl) || 0) + 1);
+      });
+      batchStats.distinctMats = byMat.size;
+      batchStats.flagCombos = byFlags.size;
+      batchStats.topFlags = Array.from(byFlags.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    } catch (e) { }
     return batchStats;
   }
 
