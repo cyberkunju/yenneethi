@@ -472,30 +472,49 @@
     m.needsUpdate = true;
   }
 
+  /* Layer 1 = static casters (buildings, roads, palms, street furniture — nothing that ever
+     moves). Layer 2 = dynamic casters (cars, pedestrians, the player, police).
+     The shadow camera renders layer 1 into the map only when it actually moves, and layer 2
+     on top of it every frame without clearing. The sun is static and the shadow camera is
+     snapped to a grid, so the static half of the map is identical frame to frame —
+     re-rendering the whole city into a depth target 60 times a second was the single
+     largest cost in the frame (measured: shadows off = +24% FPS). */
+  const DYN_KIND = /^(car|traffic|npc|gate|heli)$/;
+  const DYN_NAME = /viCrowd|viPerson|viTrafficDriver|viEjected|viHeli|viDio|rotor|beacon|carLOD|gate|door|player/i;
+  function isDynamicCaster(o) {
+    for (let p = o; p; p = p.parent) {
+      if (p.userData && DYN_KIND.test(p.userData.kind || '')) return true;
+      if (p.name && DYN_NAME.test(p.name)) return true;
+    }
+    return false;
+  }
+
   function sweepShadowMaterials() {
     scene.traverse(o => {
       if (!o.material) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (let i = 0; i < mats.length; i++) patchShadowMaterial(mats[i]);
-      // Layer 1 = "casts a sun shadow". The shadow camera renders only this layer, so the
-      // depth pass skips the ~4,000 meshes that cannot cast instead of traversing and
-      // submitting all of them. This is the single biggest cost saver on weak CPUs.
       if (o.isMesh || o.isSkinnedMesh) {
-        if (o.castShadow) o.layers.enable(1); else o.layers.disable(1);
+        if (!o.castShadow) { o.layers.disable(1); o.layers.disable(2); }
+        else if (isDynamicCaster(o)) { o.layers.disable(1); o.layers.enable(2); }
+        else { o.layers.enable(1); o.layers.disable(2); }
       }
     });
   }
 
+  let _lastShadowTX = 1e9, _lastShadowTZ = 1e9, _staticShadowValid = false;
+
   function renderSunShadow() {
     if (!shadowEnabled) return;
-    // The sun follows the player, so the map must refresh while moving; but on integrated
-    // and mobile GPUs a 2-3 frame cadence is imperceptible (the sun moves < 1 texel per
-    // frame) and cuts the second full scene traversal by 50-67%.
-    if (shadowCadence > 1 && (_shadowFrame++ % shadowCadence) !== 0) return;
-    if ((_shadowSweep++ % 45) === 0) sweepShadowMaterials();
     const px = (typeof S !== 'undefined' && S && S.pos) ? S.pos.x : 0;
     const pz = (typeof S !== 'undefined' && S && S.pos) ? S.pos.z : 0;
-    const tx = Math.round(px), tz = Math.round(pz);
+    /* 2 m grid. The sun direction is constant and the projection is orthographic, so
+       sliding the shadow camera along the ground only shifts which patch of world the map
+       covers — the shadows themselves stay correct. Coarser snapping means the expensive
+       static pass runs far less often while walking. */
+    const tx = Math.round(px * 0.5) * 2, tz = Math.round(pz * 0.5) * 2;
+    const moved = (tx !== _lastShadowTX || tz !== _lastShadowTZ);
+    if ((_shadowSweep++ % 45) === 0) sweepShadowMaterials();
     shadowCam.position.set(tx + SUN.x * 160, SUN.y * 160, tz + SUN.z * 160);
     shadowCam.lookAt(tx, 0, tz);
     shadowCam.updateMatrixWorld(true);
@@ -511,10 +530,24 @@
     scene.background = null;
     scene.fog = null;
     if (skyObj) skyObj.visible = false;
+
+    // Pass 1 — static casters. Only when the snapped shadow camera actually moved.
+    if (moved || !_staticShadowValid) {
+      shadowCam.layers.set(1);
+      ren.setRenderTarget(shadowRT);
+      ren.clear();
+      ren.render(scene, shadowCam);
+      _lastShadowTX = tx; _lastShadowTZ = tz; _staticShadowValid = true;
+    }
+    // Pass 2 — dynamic casters, drawn on top of the cached static map without clearing.
+    shadowCam.layers.set(2);
     ren.setRenderTarget(shadowRT);
-    ren.clear();
-    ren.render(scene, shadowCam);   // shadowCam !== cam, so the patched render falls through to the raw renderer
+    ren.autoClear = false;
+    ren.render(scene, shadowCam);
+    ren.autoClear = true;
+    shadowCam.layers.set(1);   // restore the default mask for the next static pass
     ren.setRenderTarget(null);
+
     scene.overrideMaterial = prevOverride;
     scene.background = prevBg;
     scene.fog = prevFog;
