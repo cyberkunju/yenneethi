@@ -601,6 +601,37 @@
     ST.ready = true;
   }).catch(e => console.warn('vi-crowd: load failed, keeping procedural people', e));
 
+  /* ---------- scene-graph streaming ----------
+     Distance culling sets root.visible = false, which stops the draw call but leaves the
+     object in the scene graph. The renderer still walks every one of them each frame
+     (projectObject returns early on !visible, but the walk itself is not free), and the
+     measured cost is real: detaching the crowd and the cars from the graph entirely was
+     worth +55% at 4x CPU throttle (5.1 -> 7.9 fps, H-3). Most of that is reachable by
+     detaching only the ones already well past the cull radius — which is what this does.
+     Hysteresis (detach past 1.6x pedCull, re-attach inside 1.25x) keeps a pedestrian
+     walking along the boundary from thrashing add/remove every pass. */
+  let streamTick = 0;
+  function streamCrowd() {
+    if (ST.stream === false) return;
+    if ((streamTick++ % 20) !== 0) return;
+    const cx = cam.position.x, cz = cam.position.z;
+    const out2 = (pedCull * 1.6) * (pedCull * 1.6);
+    const in2 = (pedCull * 1.25) * (pedCull * 1.25);
+    const lists = [ST.peds, ST.crowd];
+    for (let li = 0; li < lists.length; li++) {
+      const L = lists[li];
+      if (!L) continue;
+      for (let i = 0; i < L.length; i++) {
+        const g = L[i].g;
+        if (!g) continue;
+        const dx = g.position.x - cx, dz = g.position.z - cz;
+        const d2 = dx * dx + dz * dz;
+        if (g.parent) { if (d2 > out2) scene.remove(g); }
+        else if (d2 < in2) scene.add(g);
+      }
+    }
+  }
+
   /* ---------- per-frame ---------- */
   const prev = window.__viceTick;
   window.__viceTick = (dt, tm) => {
@@ -625,6 +656,7 @@
         if (n.g.visible !== show) n.g.visible = show;
         if (show || n.dead) updCrowdMember(n, d);
       }
+      streamCrowd();
     } catch (e) { console.warn('vi-crowd tick', e); }
   };
   window.__viCrowd = { state: ST, cloneSkinned, person, play, curlFingers, relaxArms, CAST };
