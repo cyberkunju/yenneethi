@@ -253,7 +253,14 @@
   // chunk count is driven by material fragmentation, not by cell count. Kept at 320 so
   // frustum culling still helps in the wide/overview views.
   const CELL = 320;
-    const GLOBAL_IDX_LIMIT = 18000; // <= 6,000 tris across entire city -> 1 global draw call!
+    /* Materials whose total index count is under this merge into ONE global chunk instead of
+       being split per spatial cell. The merged geometry is written non-indexed (see the
+       vo++ loop below), so there is no 16-bit index ceiling here — the old 18,000 was a
+       conservative heuristic, not a technical limit. Measured at 4x CPU throttle the frame
+       is draw-call bound at ~0.124 ms per call, so every chunk removed is real milliseconds;
+       raising this from 18,000 to 160,000 collapses most of the city into one chunk per
+       material. */
+    const GLOBAL_IDX_LIMIT = 160000;
     const MAX_VERTS = 24000;
     const DYNAMIC_NAME = /viCrowd|viPerson|viTrafficDriver|viEjected|viHeli|viDio|rotor|beacon|ring|carLOD|gate|door/i;
 
