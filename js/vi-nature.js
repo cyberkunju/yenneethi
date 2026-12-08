@@ -174,7 +174,60 @@
     stats.instances += list.length;
   }
 
+  /* ---------- palms: procedural, not the GLB ----------
+     palm.glb is authored lying along -Z with all nine fronds coplanar, so every palm in
+     the world rendered as a flat green fan half buried in the sand (see js/vi-palm.js for
+     the measurements). Build real geometry instead and instance that. */
+  function buildPalmInstances(list) {
+    if (!list.length || typeof window.__viBuildPalm !== 'function') return;
+    var parts = window.__viBuildPalm();
+    var barkTex = null;
+    try {
+      barkTex = new THREE.TextureLoader().load('assets/textures/pbr/palm_bark_Diffuse.jpg');
+      barkTex.wrapS = barkTex.wrapT = THREE.RepeatWrapping;
+      barkTex.repeat.set(1, 3);
+      barkTex.encoding = THREE.sRGBEncoding;
+      if (THREE.anisotropy !== undefined) barkTex.anisotropy = 4;
+    } catch (e) { }
+    var mats = {
+      trunk: new THREE.MeshStandardMaterial({ map: barkTex, color: 0x8a7a63, roughness: 1, metalness: 0, side: THREE.DoubleSide }),
+      frond: new THREE.MeshStandardMaterial({ color: 0x3f6b2c, roughness: 0.74, metalness: 0, side: THREE.DoubleSide }),
+      coconut: new THREE.MeshStandardMaterial({ color: 0x5a4a2a, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }),
+    };
+    tune(mats.trunk, 'Trunk'); tune(mats.frond, 'Frond'); tune(mats.coconut, 'Nut');
+    var order = [['trunk', parts.trunk], ['frond', parts.frond], ['coconut', parts.coconut]];
+    for (var mi = 0; mi < order.length; mi++) {
+      var key = order[mi][0], geo = order[mi][1];
+      var im = new THREE.InstancedMesh(geo, mats[key], list.length);
+      im.castShadow = key !== 'frond';   // fronds are alpha-free but thin; skip their shadow cost
+      im.receiveShadow = true;
+      im.frustumCulled = false;
+      im.userData.kind = 'prop';
+      im.userData.__noMerge = true;
+      im.name = 'viNature_palm_' + mi;
+      for (var n = 0; n < list.length; n++) {
+        var p = list[n];
+        dummy.position.set(p.x, (p.y !== undefined ? p.y : SAND_Y), p.z);
+        dummy.rotation.set(0, p.yaw, 0);
+        dummy.scale.set(p.s, p.s, p.s);
+        dummy.updateMatrix();
+        im.setMatrixAt(n, dummy.matrix);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      scene.add(im);
+      stats.drawCalls++;
+      var g2 = geo;
+      var t2 = g2.index ? g2.index.count / 3 : (g2.attributes.position ? g2.attributes.position.count / 3 : 0);
+      stats.tris += t2 * list.length;
+    }
+    stats.props++;
+    stats.instances += list.length;
+  }
+
   var pending = Object.keys(PROPS).map(function (kind) {
+    if (kind === 'palm') {
+      return Promise.resolve().then(function () { buildPalmInstances(placements.palm); return 'palm'; });
+    }
     return new Promise(function (resolve) {
       loader.load(
         PROPS[kind].url,
