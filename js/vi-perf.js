@@ -897,10 +897,16 @@
     if (warmFrames > 0) { warmFrames--; return; }
     if (cooldown > 0) { cooldown--; return; }
 
-    // Smooth DRS targeting >= 52 FPS without jarring res snaps
-    if (emaMs > 20.5) { slowCnt++; fastCnt = 0; } else { slowCnt = 0; fastCnt = 0; }
+    /* Smooth DRS targeting >= 52 FPS without jarring res snaps.
+       The `else` branch used to zero fastCnt as well, and the very next line increments it
+       when the frame is fast — so fastCnt could never exceed 1 and the `fastCnt > 140`
+       upscale branch below was dead code. Resolution could only ever go DOWN: a device that
+       hit a temporary stall stayed at the reduced pixel ratio for the rest of the session,
+       even at 100 fps. Measured before the fix: after a 4x-throttle episode cleared, the
+       governor restored bloom and the shadow map but left pr pinned at 0.85 indefinitely. */
+    if (emaMs > 20.5) { slowCnt++; fastCnt = 0; }
+    else { slowCnt = 0; if (emaMs < 14.5) fastCnt++; else fastCnt = 0; }
     if (emaMs > 34) slowHard++; else slowHard = 0;
-    if (emaMs < 14.5) fastCnt++;
 
     /* PANIC PATH — a device that is catastrophically slow must be rescued in about a
        second, not thirty. The gradual path below walks resolution down 0.10 at a time
