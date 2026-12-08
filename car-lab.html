@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CAR LAB · YEN NEETHI</title>
+<style>
+  html,body{margin:0;height:100%;background:#15161c;overflow:hidden;font:600 12px/1.4 system-ui,sans-serif;color:#cfd3dc}
+  #hud{position:fixed;left:12px;top:12px;z-index:5;background:rgba(10,12,20,.82);padding:10px 14px;border-radius:8px;border:1px solid rgba(255,255,255,.12)}
+  #hud b{color:#7ee787}
+  #hud .k{opacity:.6}
+  canvas{display:block}
+</style>
+</head>
+<body>
+<div id="hud"><b id="kind">sedan</b> · <span class="k">1-7 switch · drag orbit · wheel zoom</span><br><span id="stats" class="k"></span></div>
+<script src="assets/vendor/three/three.min.js"></script>
+<script src="js/vi-cars.js"></script>
+<script>
+(function () {
+  const KINDS = ['sedan', 'hatch', 'suv', 'pickup', 'van', 'bus', 'taxi'];
+  let ki = 0;
+
+  const ren = new THREE.WebGLRenderer({ antialias: true });
+  ren.setPixelRatio(Math.min(devicePixelRatio, 2));
+  ren.setSize(innerWidth, innerHeight);
+  ren.outputEncoding = THREE.sRGBEncoding;
+  ren.toneMapping = THREE.ACESFilmicToneMapping;
+  ren.toneMappingExposure = 1.05;
+  ren.shadowMap.enabled = true;
+  document.body.appendChild(ren.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x1b1d26);
+  scene.fog = new THREE.Fog(0x1b1d26, 22, 60);
+
+  const cam = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 200);
+
+  // studio lighting: key + fill + rim, plus a gradient env for the paint to reflect
+  const key = new THREE.DirectionalLight(0xfff2e0, 3.1); key.position.set(5, 9, 7); key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  const sc = key.shadow.camera; sc.left = -8; sc.right = 8; sc.top = 8; sc.bottom = -8; sc.near = 1; sc.far = 40;
+  scene.add(key);
+  const fill = new THREE.DirectionalLight(0x9fc0ff, 1.15); fill.position.set(-7, 4, -5); scene.add(fill);
+  const rim = new THREE.DirectionalLight(0xffd0a0, 1.6); rim.position.set(-3, 3, -9); scene.add(rim);
+  scene.add(new THREE.HemisphereLight(0x9fb4d8, 0x2a2a30, 0.75));
+
+  // env map from a tiny procedural sky so clearcoat has something to reflect
+  (function () {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+    const g = c.getContext('2d');
+    const grd = g.createLinearGradient(0, 0, 0, 256);
+    grd.addColorStop(0, '#8fa8d8'); grd.addColorStop(0.45, '#cfd8e8'); grd.addColorStop(0.52, '#3a3a44'); grd.addColorStop(1, '#14141a');
+    g.fillStyle = grd; g.fillRect(0, 0, 512, 256);
+    g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.ellipse(150, 60, 70, 26, 0, 0, 7); g.fill();
+    const tex = new THREE.CanvasTexture(c);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.encoding = THREE.sRGBEncoding;
+    const pm = new THREE.PMREMGenerator(ren); pm.compileEquirectangularShader();
+    scene.environment = pm.fromEquirectangular(tex).texture;
+    tex.dispose(); pm.dispose();
+  })();
+
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ color: 0x2a2c34, roughness: 0.85, metalness: 0.05 }));
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  const grid = new THREE.GridHelper(60, 60, 0x3a3d48, 0x2c2f38); grid.position.y = 0.002; scene.add(grid);
+
+  let car = null, spin = 0.6;
+  function load(kind) {
+    if (car) { scene.remove(car); car.traverse(o => { if (o.isMesh) { o.geometry.dispose(); } }); }
+    car = window.__viBuildCar(kind);
+    // give it the same automotive PBR the game uses
+    car.traverse(o => {
+      if (!o.isMesh) return;
+      const m = o.material;
+      if (m.name === 'Body_Color') {
+        o.material = new THREE.MeshPhysicalMaterial({ color: 0xc0392b, metalness: 0.25, roughness: 0.30, clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 1.5, side: THREE.DoubleSide });
+        o.material.name = 'Body_Color';
+      } else if (m.name === 'Glass_Gray') {
+        o.material = new THREE.MeshPhysicalMaterial({ color: 0x0e1218, metalness: 0.1, roughness: 0.05, envMapIntensity: 2.0, transparent: true, opacity: 0.86, side: THREE.DoubleSide });
+        o.material.name = 'Glass_Gray';
+      } else if (m.name === 'metal_gray') {
+        o.material = new THREE.MeshStandardMaterial({ color: 0x24262c, metalness: 0.85, roughness: 0.34, envMapIntensity: 1.2, side: THREE.DoubleSide });
+        o.material.name = 'metal_gray';
+      } else if (m.name === 'rim_alloy') {
+        o.material = new THREE.MeshStandardMaterial({ color: 0xc8ced8, metalness: 0.95, roughness: 0.22, envMapIntensity: 1.6 });
+      } else if (m.name === 'Tires') {
+        o.material = new THREE.MeshStandardMaterial({ color: 0x121418, metalness: 0.0, roughness: 0.94 });
+      } else if (m.name === 'Projector_Glass') {
+        o.material = new THREE.MeshStandardMaterial({ color: 0xfff6e2, emissive: 0xfff0d8, emissiveIntensity: 1.2, metalness: 0.3, roughness: 0.1 });
+      } else if (m.name === 'Taillight_Glass') {
+        o.material = new THREE.MeshStandardMaterial({ color: 0xff2a1c, emissive: 0xff1a12, emissiveIntensity: 1.6, metalness: 0.1, roughness: 0.12 });
+      }
+    });
+    car.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    scene.add(car);
+    document.getElementById('kind').textContent = kind;
+    let tris = 0, meshes = 0;
+    car.traverse(o => { if (o.isMesh) { meshes++; const g = o.geometry; tris += g.index ? g.index.count / 3 : g.attributes.position.count / 3; } });
+    const bb = new THREE.Box3().setFromObject(car); const s = bb.getSize(new THREE.Vector3());
+    document.getElementById('stats').textContent = Math.round(tris) + ' tris · ' + meshes + ' meshes · ' + s.x.toFixed(2) + ' × ' + s.y.toFixed(2) + ' × ' + s.z.toFixed(2) + ' m';
+    const r = Math.max(s.x, s.y, s.z);
+    camTarget = new THREE.Vector3(0, s.y * 0.45, 0);
+    camDist = r * 1.55;
+  }
+
+  let camTarget = new THREE.Vector3(0, 0.6, 0), camDist = 8, orbit = 0.9, elev = 0.28;
+  let drag = false, lx = 0, ly = 0;
+  ren.domElement.addEventListener('pointerdown', e => { drag = true; lx = e.clientX; ly = e.clientY; });
+  addEventListener('pointerup', () => drag = false);
+  addEventListener('pointermove', e => {
+    if (!drag) return;
+    orbit -= (e.clientX - lx) * 0.008; elev = Math.max(-0.15, Math.min(1.2, elev + (e.clientY - ly) * 0.006));
+    lx = e.clientX; ly = e.clientY;
+  });
+  addEventListener('wheel', e => { camDist = Math.max(2, Math.min(40, camDist * (1 + Math.sign(e.deltaY) * 0.08))); }, { passive: true });
+  addEventListener('keydown', e => {
+    const n = parseInt(e.key, 10);
+    if (n >= 1 && n <= KINDS.length) { ki = n - 1; load(KINDS[ki]); }
+  });
+  addEventListener('resize', () => { cam.resize(innerWidth, innerHeight); ren.setSize(innerWidth, innerHeight); });
+
+  load(KINDS[0]);
+  window.__lab = { scene, cam, ren, load, KINDS, get car() { return car; } };
+  (function loop() {
+    requestAnimationFrame(loop);
+    if (!drag) orbit += 0.0035;
+    cam.position.set(
+      camTarget.x + Math.sin(orbit) * Math.cos(elev) * camDist,
+      camTarget.y + Math.sin(elev) * camDist,
+      camTarget.z + Math.cos(orbit) * Math.cos(elev) * camDist
+    );
+    cam.lookAt(camTarget);
+    ren.render(scene, cam);
+  })();
+})();
+</script>
+</body>
+</html>

@@ -22,17 +22,20 @@
   var V3 = THREE.Vector3;
 
   /* Superellipse cross-section: a rounded rectangle. n=2 is an ellipse, n->inf a box.
-     Cars sit around n=3.4 — enough corner radius to catch a highlight, still boxy enough
-     to read as a car rather than a pill. */
-  function sectionPoint(a, hw, y0, y1, n) {
+     `tumble` narrows the section as it rises, which is what gives a car its shoulder line
+     and stops the greenhouse reading as a box balanced on the roof. */
+  function sectionPoint(a, hw, y0, y1, n, tumble) {
     var ca = Math.cos(a), sa = Math.sin(a);
     var px = Math.sign(ca) * Math.pow(Math.abs(ca), 2 / n);
     var py = Math.sign(sa) * Math.pow(Math.abs(sa), 2 / n);
     var cy = (y0 + y1) * 0.5, hy = (y1 - y0) * 0.5;
-    return [px * hw, cy + py * hy];
+    var y = cy + py * hy;
+    var t = (y - y0) / Math.max(0.001, y1 - y0);
+    var w = hw * (1 - (tumble || 0) * t);
+    return [px * w, y];
   }
 
-  /* Loft a closed cross-section along Z. `prof(z)` returns { hw, y0, y1, n }. */
+  /* Loft a closed cross-section along Z. `prof(t, z)` returns { hw, y0, y1, n, tumble }. */
   function loft(z0, z1, steps, radial, prof, capFront, capBack) {
     var pos = [], idx = [];
     for (var s = 0; s <= steps; s++) {
@@ -41,7 +44,7 @@
       var p = prof(t, z);
       for (var r = 0; r < radial; r++) {
         var a = (r / radial) * Math.PI * 2;
-        var q = sectionPoint(a, p.hw, p.y0, p.y1, p.n || 3.4);
+        var q = sectionPoint(a, p.hw, p.y0, p.y1, p.n || 3.4, p.tumble);
         pos.push(q[0], q[1], z);
       }
     }
@@ -80,72 +83,134 @@
   }
 
   function wheelGeo(r, w) {
-    // tyre: a cylinder lying on its side, plus a dished rim face
-    var t = new THREE.CylinderGeometry(r, r, w, 14, 1, false);
+    // tyre: a solid cylinder lying on its side — its flat sidewall is the dark background
+    // the rim face is drawn against
+    var t = new THREE.CylinderGeometry(r, r, w, 16, 1, false);
     t.rotateZ(Math.PI / 2);
-    var rim = new THREE.CylinderGeometry(r * 0.62, r * 0.62, w * 1.06, 12, 1, false);
-    rim.rotateZ(Math.PI / 2);
-    return { tyre: t, rim: rim };
+    /* Rim: an outer lip ring, a hub and five spokes. A plain cylinder read as a flat grey
+       disc — most of why the fleet looked like toys next to the Ferrari. The lip has to be
+       a torus, not a cylinder, or it covers the spokes it is supposed to frame. */
+    var parts = [];
+    var lip = new THREE.TorusGeometry(r * 0.60, r * 0.075, 5, 16);
+    lip.rotateY(Math.PI / 2);
+    lip.translate(w * 0.50, 0, 0);
+    parts.push(lip);
+    var hub = new THREE.CylinderGeometry(r * 0.19, r * 0.21, w * 0.22, 10, 1, false);
+    hub.rotateZ(Math.PI / 2);
+    hub.translate(w * 0.50, 0, 0);
+    parts.push(hub);
+    for (var s = 0; s < 5; s++) {
+      var a = (s / 5) * Math.PI * 2;
+      var spoke = new THREE.BoxGeometry(w * 0.16, r * 0.44, r * 0.115);
+      spoke.translate(w * 0.50, r * 0.30, 0);
+      spoke.rotateX(a);
+      parts.push(spoke);
+    }
+    return { tyre: t, rim: mergeGeos(parts) };
   }
 
   /* ---------- the seven silhouettes ----------
      All dimensions in metres, real-world: a sedan is 4.6 x 1.82 x 1.45, a city bus is
-     12 x 2.55 x 3.2. `cab` is the greenhouse extent along Z (negative = rear). */
+     12 x 2.55 x 3.2. `cab` is the glasshouse extent along Z (negative = rear).
+       roofFlat  fraction of the cabin half-length that stays at full roof height
+                 (a bus is a flat box, a sedan is a dome)
+       glassFrac how far up from the beltline the glazing reaches, as a fraction of the
+                 remaining height (a bus has a window band, a car has a full greenhouse)
+       floor     underside height, so a bus body sits above its big wheels */
   var SPECS = {
-    sedan: { L: 4.60, W: 1.82, belt: 0.94, roof: 1.44, cab: [-1.55, 0.62], nose: 0.86, tail: 0.92, wb: 2.72, wr: 0.325, ww: 0.22, sill: 0.30, glassTaper: 0.80 },
-    hatch: { L: 4.05, W: 1.78, belt: 0.96, roof: 1.48, cab: [-1.62, 0.42], nose: 0.88, tail: 1.02, wb: 2.50, wr: 0.315, ww: 0.21, sill: 0.30, glassTaper: 0.82 },
-    suv: { L: 4.80, W: 1.95, belt: 1.10, roof: 1.76, cab: [-1.72, 0.66], nose: 1.02, tail: 1.10, wb: 2.86, wr: 0.375, ww: 0.26, sill: 0.38, glassTaper: 0.84 },
-    pickup: { L: 5.40, W: 2.00, belt: 1.16, roof: 1.86, cab: [-0.30, 1.05], nose: 1.10, tail: 1.06, wb: 3.30, wr: 0.385, ww: 0.27, sill: 0.42, glassTaper: 0.86, bed: [-2.70, -0.35] },
-    van: { L: 5.20, W: 2.00, belt: 1.30, roof: 2.10, cab: [-2.10, 1.30], nose: 1.14, tail: 1.24, wb: 3.20, wr: 0.355, ww: 0.24, sill: 0.36, glassTaper: 0.90 },
-    bus: { L: 12.0, W: 2.55, belt: 1.55, roof: 3.20, cab: [-5.60, 5.20], nose: 1.30, tail: 1.40, wb: 6.60, wr: 0.505, ww: 0.30, sill: 0.42, glassTaper: 0.94 },
-    taxi: { L: 4.70, W: 1.82, belt: 0.96, roof: 1.48, cab: [-1.58, 0.66], nose: 0.88, tail: 0.94, wb: 2.78, wr: 0.33, ww: 0.22, sill: 0.30, glassTaper: 0.80 }
+    sedan: { L: 4.60, W: 1.82, belt: 0.94, roof: 1.44, cab: [-1.55, 0.62], nose: 0.86, tail: 0.92, wb: 2.72, wr: 0.325, ww: 0.22, floor: 0.16, roofFlat: 0.42, glassFrac: 0.94 },
+    hatch: { L: 4.05, W: 1.78, belt: 0.96, roof: 1.48, cab: [-1.62, 0.42], nose: 0.88, tail: 1.02, wb: 2.50, wr: 0.315, ww: 0.21, floor: 0.16, roofFlat: 0.46, glassFrac: 0.94 },
+    suv: { L: 4.80, W: 1.95, belt: 1.10, roof: 1.76, cab: [-1.72, 0.66], nose: 1.02, tail: 1.10, wb: 2.86, wr: 0.375, ww: 0.26, floor: 0.30, roofFlat: 0.55, glassFrac: 0.90 },
+    pickup: { L: 5.40, W: 2.00, belt: 1.16, roof: 1.86, cab: [-0.30, 1.05], nose: 1.10, tail: 1.06, wb: 3.30, wr: 0.385, ww: 0.27, floor: 0.34, roofFlat: 0.34, glassFrac: 0.92 },
+    van: { L: 5.20, W: 2.00, belt: 1.30, roof: 2.10, cab: [-2.10, 1.30], nose: 1.14, tail: 1.24, wb: 3.20, wr: 0.355, ww: 0.24, floor: 0.30, roofFlat: 0.74, glassFrac: 0.62 },
+    bus: { L: 12.0, W: 2.55, belt: 1.55, roof: 3.20, cab: [-5.60, 5.20], nose: 1.30, tail: 1.40, wb: 6.60, wr: 0.505, ww: 0.30, floor: 0.38, roofFlat: 0.93, glassFrac: 0.60 },
+    taxi: { L: 4.70, W: 1.82, belt: 0.96, roof: 1.48, cab: [-1.58, 0.66], nose: 0.88, tail: 0.94, wb: 2.78, wr: 0.33, ww: 0.22, floor: 0.16, roofFlat: 0.42, glassFrac: 0.94 }
   };
 
   function buildBody(sp) {
     var hw = sp.W * 0.5;
     var half = sp.L * 0.5;
-    // lower shell: full width through the middle, tucked in at both ends
-    var body = loft(-half, half, 16, 18, function (t) {
-      var e = Math.abs(t * 2 - 1);                       // 0 centre .. 1 ends
-      var taper = 1 - 0.10 * Math.pow(e, 2.6);
-      var top = sp.belt - 0.10 * Math.pow(e, 3.2);       // hood and boot sit below the belt
-      return { hw: hw * taper, y0: sp.sill * 0.55, y1: top, n: 5.2 };
-    }, true, true);
+    var archR = sp.wr + 0.045;
 
-    // greenhouse: narrower, raked at both ends, roof domed slightly
-    var cabZ0 = sp.cab[0], cabZ1 = sp.cab[1];
-    var glass = loft(cabZ0, cabZ1, 10, 16, function (t) {
-      var taper = Math.pow(Math.sin(Math.PI * (0.10 + 0.80 * t)), 0.30);
-      var w = hw * sp.glassTaper * (0.62 + 0.38 * taper);
-      var top = sp.belt + (sp.roof - sp.belt) * (0.80 + 0.20 * Math.pow(Math.sin(Math.PI * t), 0.40));
-      return { hw: w, y0: sp.belt - 0.06, y1: top, n: 4.2 };
-    }, true, true);
-
-    // sills / bumpers / grille: dark trim that breaks up the painted slab
-    var trim = [];
-    trim.push(box(sp.W * 0.99, sp.sill * 0.55, sp.L * 0.86, 0, sp.sill * 0.42, 0));
-    trim.push(box(sp.W * 0.94, 0.20, 0.16, 0, sp.sill + 0.16, half - 0.10));       // front bumper
-    trim.push(box(sp.W * 0.94, 0.20, 0.16, 0, sp.sill + 0.16, -half + 0.10));      // rear bumper
-    trim.push(box(sp.W * 0.52, 0.16, 0.10, 0, sp.nose - 0.16, half - 0.04));       // grille
-    // wheel arches: a dark lip around each wheel so the tyre does not float in a flat side
-    var archR = sp.wr + 0.10;
-    for (var sx = -1; sx <= 1; sx += 2) {
-      for (var sz = -1; sz <= 1; sz += 2) {
-        var az = sz * sp.wb * 0.5;
-        var a = new THREE.TorusGeometry(archR, 0.045, 4, 10, Math.PI);
-        a.rotateY(Math.PI / 2);
-        a.translate(sx * (hw - 0.02), sp.wr + 0.02, az);
-        trim.push(a);
+    /* Wheel arches are cut into the body by lifting the cross-section's floor over each
+       wheel, not by bolting a torus ring to the side (which read as a door handle). */
+    function archLift(z) {
+      var lift = 0;
+      for (var i = 0; i < 2; i++) {
+        var wz = (i ? 1 : -1) * sp.wb * 0.5;
+        var d = Math.abs(z - wz);
+        if (d < archR) {
+          var h = Math.sqrt(archR * archR - d * d) * 0.92;
+          if (h > lift) lift = h;
+        }
       }
+      return lift;
     }
+
+    /* ONE silhouette from nose to tail. The previous version lofted a slab whose top was
+       the beltline for the whole length and then balanced a separate glass box on it,
+       which is why it read as a 1950s blob with a cabin bolted on. Here the roof height
+       is a function of z: flat over the cabin, raked down through the windshield and
+       backlight, then flat along the hood and the boot. */
+    var cabZ0 = sp.cab[0], cabZ1 = sp.cab[1];
+    var cabMid = (cabZ0 + cabZ1) * 0.5, cabHalf = Math.max(0.2, (cabZ1 - cabZ0) * 0.5);
+    var roofFlat = sp.roofFlat !== undefined ? sp.roofFlat : 0.42;
+
+    function silhouette(z) {
+      var d = Math.abs(z - cabMid) / cabHalf;          // 0 at cabin centre, 1 at its edge
+      if (d <= roofFlat) return sp.roof;
+      if (d <= 1) {
+        // windshield / backlight rake
+        var k = (d - roofFlat) / (1 - roofFlat);
+        return sp.roof - (sp.roof - sp.belt - 0.02) * Math.pow(k, 1.5);
+      }
+      // hood or boot
+      var k2 = Math.min(1, (d - 1) / 1.35);
+      var endH = z > cabMid ? sp.nose : sp.tail;
+      return sp.belt + 0.02 + (endH - sp.belt - 0.02) * Math.pow(k2, 0.75);
+    }
+
+    var body = loft(-half, half, 30, 20, function (t, z) {
+      var e = Math.abs(t * 2 - 1);                       // 0 centre .. 1 ends
+      var taper = 1 - 0.075 * Math.pow(e, 2.6);
+      var floor = sp.floor + archLift(z);
+      return { hw: hw * taper, y0: floor, y1: silhouette(z), n: 7.0, tumble: 0.10 };
+    }, true, true);
+
+    /* Glass is a thin shell over the same silhouette, from the beltline up to a fraction of
+       the way to the roof — a car's glazing reaches almost to the roof, a bus has a window
+       band with painted bodywork above it. */
+    var gf = sp.glassFrac !== undefined ? sp.glassFrac : 0.94;
+    var gz0 = Math.max(-half + 0.06, cabMid - cabHalf * 1.28);
+    var gz1 = Math.min(half - 0.06, cabMid + cabHalf * 1.28);
+    var glass = loft(gz0, gz1, 16, 20, function (t, z) {
+      var e = Math.abs(t * 2 - 1);
+      var taper = 1 - 0.075 * Math.pow(e, 2.6);
+      var sil = silhouette(z);
+      var top = sp.belt + (sil - sp.belt) * gf;
+      if (top < sp.belt + 0.03) top = sp.belt + 0.03;
+      /* The glass band is its own loft, so its superellipse tapers to nothing at its top
+         edge while the body's side is still nearly full width there — the two surfaces
+         crossed and the window edge came out scalloped. A near-rectangular section (n=10)
+         keeps the band's sides vertical and its top edge flat, so it sits cleanly outside
+         the bodywork for the whole height of the window. */
+      return { hw: hw * taper * 1.012, y0: sp.belt - 0.02, y1: top, n: 10.0, tumble: 0.06 };
+    }, true, true);
+
+    // bumpers and grille: dark trim that breaks up the painted slab. (The old side sills
+    // hung below the body's floor line and read as a black bar floating under the car.)
+    var trim = [];
+    trim.push(box(sp.W * 0.90, 0.17, 0.14, 0, sp.floor + 0.10, half - 0.09));       // front bumper
+    trim.push(box(sp.W * 0.90, 0.17, 0.14, 0, sp.floor + 0.10, -half + 0.09));      // rear bumper
+    trim.push(box(sp.W * 0.46, 0.14, 0.08, 0, sp.nose - 0.20, half - 0.03));        // grille
     var trimGeo = mergeGeos(trim);
 
     // lamps
     var hl = [], tl = [];
-    var lampY = sp.nose - 0.20;
+    var lampY = sp.nose - 0.22;
     for (var s2 = -1; s2 <= 1; s2 += 2) {
-      hl.push(box(sp.W * 0.26, 0.11, 0.06, s2 * sp.W * 0.30, lampY, half - 0.02));
-      tl.push(box(sp.W * 0.24, 0.13, 0.06, s2 * sp.W * 0.31, sp.tail - 0.22, -half + 0.02));
+      hl.push(box(sp.W * 0.24, 0.10, 0.05, s2 * sp.W * 0.31, lampY, half - 0.015));
+      tl.push(box(sp.W * 0.22, 0.12, 0.05, s2 * sp.W * 0.32, sp.tail - 0.24, -half + 0.015));
     }
     return { body: body, glass: glass, trim: trimGeo, hl: mergeGeos(hl), tl: mergeGeos(tl) };
   }
