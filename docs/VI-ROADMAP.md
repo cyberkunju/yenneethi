@@ -176,6 +176,37 @@ were barely legible. Now `rgba(18,20,30,.93)` with `backdrop-filter: blur(14px)`
 shows the scene, but the type always wins.
 Evidence: `reports/screenshots/settings-after.png` (before: `settings-check.png`).
 
+### H-11 · Spatial streaming — implemented, and honestly measured as neutral on frame time
+`vi-crowd.js` now detaches crowd members from the scene graph once they are past
+`1.6 × pedCull` and re-attaches them inside `1.25 × pedCull` (hysteresis so a pedestrian
+walking the boundary cannot thrash add/remove). Measured at street level: the scene graph
+drops from **25,463 objects to 10,903** (57% detached), and at the stage from 25,405 to
+18,601 — it adapts to where the player is.
+
+**The honest result: it does not change the frame rate.** A/B on the same page, same load:
+
+| | FPS | p50 | objects |
+|---|---|---|---|
+| streaming on | 24.1 | 38.67 ms | 10,903 |
+| streaming off (all re-attached) | 24.3 | 37.20 ms | 25,463 |
+
+The reason is in three.js itself: `WebGLRenderer.projectObject` returns immediately on
+`object.visible === false`, so a hidden pedestrian root costs one property read, not a walk
+of its 29 bones. A full `scene.traverse` of the graph does cost 11.06 ms vs 4.92 ms — a real
+6.14 ms — but the renderer never performs that full walk, which is why the frame time does
+not move.
+
+It is kept because it is architecturally correct for an open world, it is measured harmless,
+and it does reduce the graph that anything *else* walks (the static batcher, `warmCompile`,
+raycast broad-phase). It is **not** claimed as a performance win.
+
+**What spatial streaming cannot do here.** The city is 456 m across and the static batcher
+already collapses 5,936 meshes into 96 draw calls for the *whole* map. Distance-bucketing
+those chunks would trade 96 always-visible draw calls for ~96 visible out of ~860 — no win.
+H-3 already proved draw calls are not the bottleneck. The part-loading win that *is* real is
+first-use GPU upload, which H-6 handles.
+
+
 
 
 
