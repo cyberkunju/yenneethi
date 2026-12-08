@@ -135,6 +135,48 @@ this machine: 4.4 ms on an idle desktop, 19.4 ms when the user's own apps are co
 the core. Every FPS figure in this log is only comparable at the same `cpuMs`; the 83.6 fps
 street-level figure above was taken at `cpuMs 4.4`.
 
+### H-9 · The DRS upscale branch was dead code — resolution could only go down — DONE
+`stepDRS` had:
+
+```js
+if (emaMs > 20.5) { slowCnt++; fastCnt = 0; } else { slowCnt = 0; fastCnt = 0; }
+if (emaMs > 34) slowHard++; else slowHard = 0;
+if (emaMs < 14.5) fastCnt++;
+```
+
+The `else` branch zeroed `fastCnt`, and the very next line increments it when the frame is
+fast — so `fastCnt` could never exceed **1**, and the `fastCnt > 140` upscale branch further
+down was unreachable. Resolution could only ever go down. A device that hit a temporary
+stall stayed at the reduced pixel ratio for the rest of the session, even at 100 fps.
+
+Measured before the fix: after a 4×-throttle episode cleared, the governor restored bloom and
+the shadow map but left `pr` pinned at 0.72 indefinitely. After the fix, the same sequence
+recovers `pr` 0.72 → 1.00 in ~2 s and `panicLevel` 2 → 0 in ~4 s, settling at **98–107 fps
+with full quality**.
+
+**Clean idle-machine measurement after all of H-7/H-8/H-9** (`cpuMs 5`, 1280×720, street
+level): **103.4 fps, p50 9.19 ms, p95 14.48 ms, p99 16.05 ms, max 17.88 ms, 0 frames over
+33 ms**, `panicLevel 0`, `pr 1.0`, bloom on, shadow cadence 2, shadow map 1024 — i.e. the
+governor correctly does nothing at all on a capable device.
+
+At 4× CPU throttle on the same idle machine: **21.8 fps, p50 44.2 ms**, `panicLevel 3`. The
+H-3 empty-render ceiling for that throttle level is 22 fps, so the governor is delivering
+**99% of the theoretical maximum** — there is nothing left to extract at 4× throttle.
+
+### H-10 · Settings pane clipped its own last rows — DONE
+`#vi-menu .pane` is `position:absolute; top:12vh; bottom:14vh` — a fixed 74vh box with no
+scroll container. The Settings pane is 13 rows plus a "Key bindings" entry, which is taller
+than 74vh at 720p, so the last rows were clipped by the pane box and **the Key bindings
+screen was simply unreachable on a 720p display**. The pane now scrolls
+(`overflow-y:auto`, thin styled scrollbar); measured `clientHeight 533 / scrollHeight 769`.
+
+The row background was also `rgba(24,26,38,.72)`, which let the live 3D scene bleed straight
+through the row text — over the bright hero car and the 2K2VI wordmark the right-hand values
+were barely legible. Now `rgba(18,20,30,.93)` with `backdrop-filter: blur(14px)`: still
+shows the scene, but the type always wins.
+Evidence: `reports/screenshots/settings-after.png` (before: `settings-check.png`).
+
+
 
 
 ### H-5 · Vehicles drove tail-first, and the bus camera sat inside the bus — DONE
