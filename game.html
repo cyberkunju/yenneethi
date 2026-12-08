@@ -1053,11 +1053,21 @@ const PUBLIC_PAINTS = [
   { n: 'OCEAN TEAL', c: 0x149c98, m: 0.55, r: 0.26 }
 ];
 const paintCache = {};
+/* Every car in the city used to get a plain MeshStandardMaterial while only the hero got
+   MeshPhysicalMaterial with clearcoat, so the Ferrari had deep wet-looking paint and the
+   whole traffic fleet looked like flat plastic — the single biggest reason the public cars
+   read as "cheap" next to it. Clearcoat is what makes automotive paint look like paint: a
+   second, smoother specular lobe over the base coat. The material is cached per paint name,
+   so this is ~12 extra shader variants for the entire fleet, not one per car. */
 function paintMaterial(p, hero) {
   if (paintCache[p.n]) return paintCache[p.n];
-  const o = { color: lin(p.c), metalness: p.m, roughness: p.r, envMap: CAR_ENV, envMapIntensity: 1.35, side: THREE.DoubleSide };
-  const m = (hero && THREE.MeshPhysicalMaterial)
-    ? new THREE.MeshPhysicalMaterial(Object.assign(o, { clearcoat: 1.0, clearcoatRoughness: 0.035 }))
+  const o = { color: lin(p.c), metalness: p.m, roughness: p.r, envMap: CAR_ENV, envMapIntensity: 1.5, side: THREE.DoubleSide };
+  const m = THREE.MeshPhysicalMaterial
+    ? new THREE.MeshPhysicalMaterial(Object.assign(o, {
+      clearcoat: hero ? 1.0 : 0.85,
+      clearcoatRoughness: hero ? 0.035 : 0.07,
+      specularIntensity: 1.0,
+    }))
     : new THREE.MeshStandardMaterial(o);
   m.name = 'Body_Color';
   return (paintCache[p.n] = m);
