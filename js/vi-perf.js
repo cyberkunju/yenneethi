@@ -412,8 +412,13 @@
       const recordSlice = (rawMat, start, count) => {
         if (!rawMat || rawMat.isShaderMaterial || rawMat.isRawShaderMaterial) return false;
         // Track whether this material's CanvasTexture is non-repeating & <= 512px for Mega-Atlas packing
+        /* `map.image instanceof HTMLCanvasElement` excluded every texture that came from an
+           image file rather than a procedural canvas, which is most of the city — the atlas
+           pass was reporting atlased: 0. drawImage() accepts an HTMLImageElement just as
+           well, so accept both. (Materials with a normal/roughness/emissive map are still
+           excluded above: folding those into a diffuse atlas would silently drop them.) */
         if (rawMat.isMeshStandardMaterial && !rawMat.isMeshPhysicalMaterial && !rawMat.transparent && !rawMat.normalMap && !rawMat.roughnessMap && !rawMat.emissiveMap && !rawMat.aoMap &&
-            rawMat.map && rawMat.map.image && rawMat.map.image instanceof HTMLCanvasElement &&
+            rawMat.map && rawMat.map.image && (rawMat.map.image instanceof HTMLCanvasElement || rawMat.map.image instanceof HTMLImageElement) &&
             rawMat.map.image.width <= 512 && rawMat.map.image.height <= 512 &&
             rawMat.map.repeat.x === 1 && rawMat.map.repeat.y === 1 && rawMat.map.offset.x === 0 && rawMat.map.offset.y === 0 &&
             !(rawMat.onBeforeCompile && rawMat.onBeforeCompile.toString().length > 40 && !(rawMat.userData && rawMat.userData.__sunShadowPatched))) {
