@@ -72,7 +72,11 @@
     car.traverse(o => {
       if (!o.isMesh) return;
       const m = o.material;
-      if (m.name === 'Body_Color') {
+      if (m.name === 'CarAtlas') {
+        // one merged mesh per car; paint is a shader uniform, the rest is vertex data
+        if (m.userData && m.userData.uPaint) m.userData.uPaint.value.setHex(0xc0392b);
+        m.envMapIntensity = 1.5;
+      } else if (m.name === 'Body_Color') {
         o.material = new THREE.MeshPhysicalMaterial({ color: 0xc0392b, metalness: 0.25, roughness: 0.30, clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 1.5, side: THREE.DoubleSide });
         o.material.name = 'Body_Color';
       } else if (m.name === 'Glass_Gray') {

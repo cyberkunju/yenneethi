@@ -899,7 +899,7 @@
 <script src="assets/vendor/three/ShaderPass.js"></script>
 <script src="assets/vendor/three/CopyShader.js"></script>
 <script src="assets/vendor/three/LuminosityHighPassShader.js"></script>
-<script src="js/events-data.js"></script><script src="js/perf.js"></script><script src="js/vi-cars.js?v=1c"></script><script src="js/static-merge.js"></script>
+<script src="js/events-data.js"></script><script src="js/perf.js"></script><script src="js/vi-cars.js?v=1d"></script><script src="js/static-merge.js"></script>
 <script>
 'use strict';
 
@@ -1097,6 +1097,10 @@ function upgradeCarMaterials(model) {
       case 'Leather': case 'Leather_red': set(0.0, 0.55, 0.5); break;
       case 'Ferrari_Yellow': set(0.6, 0.25, 1.2); break;
       case 'Body_Color': break; // replaced per car by paintMaterial()
+      /* The procedural fleet bakes its whole body into one mesh with per-vertex material
+         data (see js/vi-cars.js); its roughness/metalness come from vertex attributes and
+         its paint from a uniform, so the generic defaults here would only fight it. */
+      case 'CarAtlas': m.envMap = CAR_ENV; m.envMapIntensity = 1.5; break;
       default: set(0.05, 0.7, 0.6);
     }
     m.needsUpdate = true;
@@ -2460,8 +2464,20 @@ function makeGLBCar(spec) {
     const mn = o.material.name || '';
     if (mn === 'Body_Color') o.material = bodyMat;
     else if (mn === 'Taillight_Glass') { if (!tailMat) tailMat = o.material.clone(); o.material = tailMat; }
+    /* The procedural fleet ships one merged body mesh whose paint is a shader uniform, so
+       give each car its own material clone carrying its own paint colour. */
+    else if (o.material.userData && o.material.userData.__viCarAtlas && o.material.userData.uPaint) {
+      const cm = o.material.clone();
+      cm.userData = Object.assign({}, o.material.userData);
+      cm.userData.uPaint = { value: new THREE.Color(paint.c) };
+      /* Material.clone() does NOT copy onBeforeCompile — it falls back to the prototype's
+         no-op, so the clone rendered with the stock shader and the paint uniform was
+         silently ignored (the whole fleet came out white). Re-attach it. */
+      cm.onBeforeCompile = o.material.onBeforeCompile;
+      o.material = cm;
+    }
     // Only outer body shell & tires need to cast shadows (even on hero car!) -> -75% car shadow triangles, identical ground silhouette!
-    const isShadowHull = (mn === 'Body_Color' || mn === 'Tires' || /body|tire|far_dark_tires/i.test(o.name || ''));
+    const isShadowHull = (mn === 'Body_Color' || mn === 'Tires' || /body|tire|wheel|far_dark_tires/i.test(o.name || ''));
     o.castShadow = isShadowHull;
   });
   // Real wheel nodes from the GLB: wrap front wheels in vertical Y kingpin steer pivots so spinning + steering NEVER wobbles!

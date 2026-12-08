@@ -243,9 +243,92 @@
     return out;
   }
 
-  function mat(name, color, rough, metal) {
-    var m = new THREE.MeshStandardMaterial({ color: color, roughness: rough, metalness: metal, side: THREE.DoubleSide });
-    m.name = name;
+  /* ---------- one-mesh car assembly ----------
+     A car used to be 13 separate meshes (body, glass, trim, two lamp meshes, four tyres,
+     four rims). At 4x CPU throttle the frame is draw-call bound at ~0.124 ms per call, and
+     ~12 visible cars x 13 = 156 of the frame's 295 calls were car parts. Everything that
+     does not move relative to the body is now baked into ONE geometry carrying its own
+     per-vertex material data, so a car is 1 body mesh + 4 wheel meshes instead of 13.
+
+     Per-vertex attributes:
+       color      base albedo (used where aPaint is 0)
+       aPaint     1 on painted panels — the shader mixes in the per-car paint uniform
+       aRough     roughness
+       aMetal     metalness
+       aEmissive  additive emissive (headlights, taillights)
+     The paint stays a material uniform so all cars of a kind can share one geometry. */
+  function bake(geo, opts) {
+    var g = geo.index ? geo.toNonIndexed() : geo;
+    var p = g.attributes.position, n = g.attributes.normal;
+    var cnt = p.count;
+    var col = new Float32Array(cnt * 3), paint = new Float32Array(cnt);
+    var rough = new Float32Array(cnt), metal = new Float32Array(cnt), emis = new Float32Array(cnt * 3);
+    var c = opts.color, e = opts.emissive;
+    for (var i = 0; i < cnt; i++) {
+      col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
+      paint[i] = opts.paint ? 1 : 0;
+      rough[i] = opts.rough; metal[i] = opts.metal;
+      if (e) { emis[i * 3] = e[0]; emis[i * 3 + 1] = e[1]; emis[i * 3 + 2] = e[2]; }
+    }
+    return {
+      pos: p.array.slice ? p.array.slice(0, cnt * 3) : new Float32Array(p.array),
+      nor: n ? (n.array.slice ? n.array.slice(0, cnt * 3) : new Float32Array(n.array)) : null,
+      col: col, paint: paint, rough: rough, metal: metal, emis: emis, count: cnt
+    };
+  }
+
+  function concatBakes(list) {
+    var total = 0;
+    for (var i = 0; i < list.length; i++) total += list[i].count;
+    var pos = new Float32Array(total * 3), nor = new Float32Array(total * 3);
+    var col = new Float32Array(total * 3), paint = new Float32Array(total);
+    var rough = new Float32Array(total), metal = new Float32Array(total), emis = new Float32Array(total * 3);
+    var o = 0;
+    for (var j = 0; j < list.length; j++) {
+      var b = list[j];
+      pos.set(b.pos, o * 3); nor.set(b.nor, o * 3);
+      col.set(b.col, o * 3); paint.set(b.paint, o);
+      rough.set(b.rough, o); metal.set(b.metal, o); emis.set(b.emis, o * 3);
+      o += b.count;
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('aPaint', new THREE.BufferAttribute(paint, 1));
+    g.setAttribute('aRough', new THREE.BufferAttribute(rough, 1));
+    g.setAttribute('aMetal', new THREE.BufferAttribute(metal, 1));
+    g.setAttribute('aEmissive', new THREE.BufferAttribute(emis, 3));
+    g.computeBoundingSphere();
+    return g;
+  }
+
+  /* One shared material for the whole fleet. The paint colour is a uniform so each car gets
+     its own clone; everything else comes from the vertex attributes. */
+  const CAR_MAT_CACHE = new WeakMap();
+  function carMaterial(paintHex) {
+    const m = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff, vertexColors: true, side: THREE.DoubleSide,
+      roughness: 0.5, metalness: 0.3,
+      clearcoat: 0.85, clearcoatRoughness: 0.07,
+      envMapIntensity: 1.5,
+    });
+    m.name = 'CarAtlas';
+    m.userData.__viCarAtlas = true;
+    m.userData.uPaint = { value: new THREE.Color(paintHex) };
+    m.onBeforeCompile = function (shader) {
+      // `this` is the material, so a per-car clone picks up its own paint uniform.
+      shader.uniforms.uPaint = this.userData.uPaint;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aPaint;\nattribute float aRough;\nattribute float aMetal;\nattribute vec3 aEmissive;\nvarying float vPaint;\nvarying float vRough;\nvarying float vMetal;\nvarying vec3 vEmissive;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaint = aPaint;\nvRough = aRough;\nvMetal = aMetal;\nvEmissive = aEmissive;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 uPaint;\nvarying float vPaint;\nvarying float vRough;\nvarying float vMetal;\nvarying vec3 vEmissive;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uPaint, vPaint);')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vRough;')
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vMetal;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vEmissive;');
+    };
     return m;
   }
 
@@ -255,39 +338,37 @@
     var g = new THREE.Group();
     g.name = 'car_' + kind;
 
-    var mBody = mat('Body_Color', 0xffffff, 0.32, 0.25);
-    var mGlass = mat('Glass_Gray', 0x1a1f28, 0.06, 0.2);
-    mGlass.transparent = true; mGlass.opacity = 0.72;
-    var mTrim = mat('metal_gray', 0x2a2d33, 0.42, 0.75);
-    var mHL = mat('Projector_Glass', 0xfff3dc, 0.10, 0.3);
-    mHL.emissive = new THREE.Color(0xfff0d8); mHL.emissiveIntensity = 0.5;
-    var mTL = mat('Taillight_Glass', 0xff2a1c, 0.12, 0.1);
-    mTL.emissive = new THREE.Color(0xff1a12); mTL.emissiveIntensity = 0.7;
-    var mTyre = mat('Tires', 0x14161a, 0.92, 0.0);
-    var mRim = mat('rim_alloy', 0xb8bec8, 0.26, 0.92);
+    var GLASS = [0.055, 0.070, 0.095], TRIM = [0.10, 0.11, 0.13];
+    var HL = [0.95, 0.92, 0.84], TL = [0.85, 0.10, 0.07];
+    var baked = [
+      bake(parts.body, { color: [1, 1, 1], paint: true, rough: 0.30, metal: 0.25 }),
+      bake(parts.glass, { color: GLASS, rough: 0.05, metal: 0.55 }),
+      bake(parts.trim, { color: TRIM, rough: 0.40, metal: 0.80 }),
+      bake(parts.hl, { color: HL, rough: 0.10, metal: 0.30, emissive: [0.55, 0.50, 0.42] }),
+      bake(parts.tl, { color: TL, rough: 0.12, metal: 0.10, emissive: [0.70, 0.06, 0.04] }),
+    ];
+    var bodyGeo = concatBakes(baked);
+    var bodyMesh = new THREE.Mesh(bodyGeo, carMaterial(0xffffff));
+    bodyMesh.name = 'C_Body_Color';
+    bodyMesh.castShadow = true; bodyMesh.receiveShadow = true;
+    g.add(bodyMesh);
 
-    function add(geo, material, name) {
-      var m = new THREE.Mesh(geo, material);
-      m.name = name; m.castShadow = true; m.receiveShadow = true;
-      g.add(m); return m;
-    }
-    add(parts.body, mBody, 'C_Body_Color');
-    add(parts.glass, mGlass, 'C_Glass_Gray');
-    add(parts.trim, mTrim, 'C_metal_gray');
-    add(parts.hl, mHL, 'C_Projector_Glass');
-    add(parts.tl, mTL, 'C_Taillight_Glass');
-
+    /* Wheels stay separate meshes because they spin and steer, but each one is now a single
+       mesh (tyre + rim baked together) instead of two. */
     var wg = wheelGeo(sp.wr, sp.ww);
-    var half = sp.L * 0.5;
+    var tyreBake = bake(wg.tyre, { color: [0.045, 0.048, 0.055], rough: 0.94, metal: 0.0 });
+    var rimBake = bake(wg.rim, { color: [0.62, 0.66, 0.72], rough: 0.24, metal: 0.92 });
+    var wheelGeoMerged = concatBakes([tyreBake, rimBake]);
+    var wheelMat = carMaterial(0xffffff);
     var names = [['wheel_fl', -1, 1], ['wheel_fr', 1, 1], ['wheel_rl', -1, -1], ['wheel_rr', 1, -1]];
     for (var i = 0; i < names.length; i++) {
       var nm = names[i][0], sx = names[i][1], sz = names[i][2];
       var node = new THREE.Group();
       node.name = nm;
       node.position.set(sx * (sp.W * 0.5 - sp.ww * 0.55), sp.wr, sz * sp.wb * 0.5);
-      var tyre = new THREE.Mesh(wg.tyre, mTyre); tyre.name = nm + '_tyre'; tyre.castShadow = true;
-      var rim = new THREE.Mesh(wg.rim, mRim); rim.name = nm + '_rim';
-      node.add(tyre, rim);
+      var wm = new THREE.Mesh(wheelGeoMerged, wheelMat);
+      wm.name = nm + '_mesh'; wm.castShadow = true; wm.receiveShadow = true;
+      node.add(wm);
       g.add(node);
     }
     g.userData.carKind = kind;
