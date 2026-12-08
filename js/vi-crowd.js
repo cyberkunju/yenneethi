@@ -343,7 +343,10 @@
   }
   function shouldAnimate(P, root, dt) {
     if (!P.holder.visible) return 0;
-    root.getWorldPosition(sph.center); sph.center.y += 0.9;
+    /* Pedestrian roots are direct children of the scene, so their local position IS their
+       world position. getWorldPosition() calls updateWorldMatrix(true, false), which walks
+       the parent chain — doing that for all 644 pedestrians every frame was pure overhead. */
+    sph.center.copy(root.position); sph.center.y += 0.9;
     const d = sph.center.distanceTo(cam.position);
     if (d > pedCull) { if (root.visible) root.visible = false; return 0; }
     if (!root.visible) root.visible = true;
