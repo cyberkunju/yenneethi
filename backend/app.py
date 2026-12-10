@@ -16,6 +16,7 @@ import re
 import json
 import random
 import string
+from datetime import datetime, timezone
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import mysql.connector
@@ -141,6 +142,28 @@ def health():
     finally:
         if conn and conn.is_connected():
             conn.close()
+
+
+@app.route("/api/log", methods=["POST"])
+def ingest_log():
+    """Game telemetry sink (opt-in ?ynlog=1 builds). Write-only, no DB dependency:
+    appends one JSON line per beacon to logs/perf.jsonl. Read via ssh tail."""
+    try:
+        raw = request.get_data(cache=False)
+        if not raw or len(raw) > 65536:
+            return fail("bad size", 413)
+        rec = {
+            "recv": datetime.now(timezone.utc).isoformat(),
+            "ua": request.headers.get("User-Agent", "")[:160],
+            "body": json.loads(raw),
+        }
+        log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
+        os.makedirs(log_dir, exist_ok=True)
+        with open(os.path.join(log_dir, "perf.jsonl"), "a") as f:
+            f.write(json.dumps(rec) + "\n")
+        return jsonify({"ok": True})
+    except Exception:
+        return fail("log write failed", 500)
 
 
 @app.route("/api/register", methods=["POST"])
