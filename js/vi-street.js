@@ -38,8 +38,8 @@
 
   var loader = new THREE.GLTFLoader();
   if (THREE.DRACOLoader) {
-    var dl = new THREE.DRACOLoader();
-    dl.setDecoderPath('assets/vendor/three/draco/');
+    var dl = window.__viDracoShared();
+    dl
     loader.setDRACOLoader(dl);
   }
 
@@ -117,65 +117,160 @@
     m.needsUpdate = true;
   }
 
+  function wrapStreetGeo(baseGeo, set, yPad, rPad) {
+    var minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+    for (var i = 0; i < set.length; i++) {
+      var p = set[i];
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z;
+    }
+    var cx = (minX + maxX) * 0.5, cz = (minZ + maxZ) * 0.5;
+    var rad = Math.hypot((maxX - minX) * 0.5, (maxZ - minZ) * 0.5) + (rPad || 8);
+    var g = new THREE.BufferGeometry();
+    g.attributes = baseGeo.attributes;
+    g.index = baseGeo.index;
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, yPad || 2.5, cz), rad);
+    return g;
+  }
+
+  function addStreetChunked(baseGeo, mat, list, namePrefix, castSh, yPad, rPad, gridN) {
+    if (!list.length) return;
+    var cells = [];
+    if (gridN > 1) {
+      var minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+      for (var i = 0; i < list.length; i++) {
+        var q = list[i];
+        if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x;
+        if (q.z < minZ) minZ = q.z; if (q.z > maxZ) maxZ = q.z;
+      }
+      var sx = Math.max(1, maxX - minX), sz = Math.max(1, maxZ - minZ);
+      var map = {};
+      for (var j = 0; j < list.length; j++) {
+        var p = list[j];
+        var gx = Math.min(gridN - 1, Math.floor(((p.x - minX) / sx) * gridN));
+        var gz = Math.min(gridN - 1, Math.floor(((p.z - minZ) / sz) * gridN));
+        var k = gx + '_' + gz;
+        if (!map[k]) map[k] = [];
+        map[k].push(p);
+      }
+      for (var mk in map) if (map.hasOwnProperty(mk)) cells.push(map[mk]);
+    } else {
+      cells.push(list);
+    }
+    var triPerInst = baseGeo.index ? baseGeo.index.count / 3 : (baseGeo.attributes.position ? baseGeo.attributes.position.count / 3 : 0);
+    for (var ci = 0; ci < cells.length; ci++) {
+      var set = cells[ci];
+      var gWrap = wrapStreetGeo(baseGeo, set, yPad, rPad);
+      var im = new THREE.InstancedMesh(gWrap, mat, set.length);
+      im.castShadow = !!castSh;
+      im.receiveShadow = true;
+      im.frustumCulled = true;
+      im.userData.kind = 'prop';
+      im.userData.__noMerge = true;
+      im.name = namePrefix + (cells.length > 1 ? '_c' + ci : '');
+      for (var n = 0; n < set.length; n++) {
+        var it = set[n];
+        dummy.position.set(it.x, SIDEWALK_Y, it.z);
+        dummy.rotation.set(0, it.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        im.setMatrixAt(n, dummy.matrix);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      scene.add(im);
+      stats.drawCalls++;
+      stats.tris += triPerInst * set.length;
+    }
+  }
+
   function buildInstances(kind, gltf, list) {
     if (!list.length) return;
     var meshes = [];
     gltf.scene.traverse(function (o) { if (o.isMesh) meshes.push(o); });
     if (!meshes.length) return;
 
-    /* Traffic signals are split into two phase groups so the intersection actually
-       cycles instead of every light in the city changing together. Only the three
-       lamp primitives need splitting; the mast, head and name blade are shared. */
     var isSignal = (kind === 'signal');
-    var groups = isSignal ? [list.filter(function (_, i) { return i % 2 === 0; }),
-                             list.filter(function (_, i) { return i % 2 === 1; })] : [list];
-
+    // Skip shadow casting on tiny 1m parking meters & newsboxes (keeps tall signals & bus stops casting shadows!)
+    var castSh = (kind === 'signal' || kind === 'busstop');
+    var staticPrims = [], lampPrims = [];
     for (var mi = 0; mi < meshes.length; mi++) {
       var src = meshes[mi];
       var name = src.name || (src.material && src.material.name) || '';
-      var isLamp = isSignal && /Red|Amber|Green/.test(name);
-      var passes = isLamp ? groups : [list];
+      if (isSignal && /Red|Amber|Green/.test(name)) lampPrims.push(src);
+      else staticPrims.push(src);
+    }
 
-      for (var gi = 0; gi < passes.length; gi++) {
-        var set = passes[gi];
-        if (!set.length) continue;
-        var geo = src.geometry.clone();
-        var mat = src.material.clone();
-        tune(mat, name);
-        var im = new THREE.InstancedMesh(geo, mat, set.length);
-        im.castShadow = true;
-        im.receiveShadow = true;
-        im.frustumCulled = false;      // instances span the whole map; per-instance culling is not available
-        im.userData.kind = 'prop';
-        im.userData.__noMerge = true;  // keep the static batcher away from instanced geometry
-        im.name = 'viStreet_' + kind + '_' + mi + (isLamp ? '_g' + gi : '');
+    // Bake all static untextured primitives of each prop into ONE single InstancedMesh (4 draws total for all street furniture!)
+    if (staticPrims.length) {
+      if (typeof window.__viBakeVC === 'function') {
+        var res = window.__viBakeVC(gltf.scene, staticPrims, tune, true);
+        if (res.baked) {
+          addStreetChunked(res.baked.geometry, res.baked.material, list, 'viStreet_' + kind, castSh, isSignal ? 3.5 : 1.5, 10, 1);
+        }
+        for (var ri = 0; ri < res.rest.length; ri++) {
+          addStreetChunked(res.rest[ri].mesh.geometry, res.rest[ri].mat, list, 'viStreet_' + kind + '_r' + ri, castSh, 2.0, 10, 1);
+        }
+      } else {
+        for (var si = 0; si < staticPrims.length; si++) {
+          var s0 = staticPrims[si], m0 = s0.material.clone();
+          tune(m0, s0.name || m0.name || '');
+          addStreetChunked(s0.geometry, m0, list, 'viStreet_' + kind + '_' + si, castSh, 2.0, 10, 1);
+        }
+      }
+    }
 
-        for (var n = 0; n < set.length; n++) {
-          var p = set[n];
+    // Collapse ALL 6 traffic signal lamp primitives (red/amber/green x 2 phase groups) into ONE InstancedMesh
+    // using instanceColor (updated only when phase flips every 1.5-5s -> 6 draw calls -> 1 draw call!)
+    if (lampPrims.length) {
+      var l0 = lampPrims[0];
+      var lampGeo = l0.geometry.clone();
+      var lampMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      lampMat.name = 'viStreetSigLamps';
+      var totalLamps = list.length * lampPrims.length;
+      var lampIM = new THREE.InstancedMesh(lampGeo, lampMat, totalLamps);
+      lampIM.castShadow = false;
+      lampIM.receiveShadow = false;
+      lampIM.frustumCulled = false;
+      lampIM.userData.kind = 'prop';
+      lampIM.userData.__noMerge = true;
+      lampIM.name = 'viStreet_sig_lamps';
+      var lampMeta = [];
+      var idx = 0;
+      var mRel = new THREE.Matrix4(), mInst = new THREE.Matrix4();
+      gltf.scene.updateMatrixWorld(true);
+      for (var li = 0; li < lampPrims.length; li++) {
+        var lsrc = lampPrims[li];
+        var lname = lsrc.name || (lsrc.material && lsrc.material.name) || '';
+        var slot = /Red/.test(lname) ? 'red' : /Amber/.test(lname) ? 'amber' : 'green';
+        // Compute local offset of this lamp primitive relative to l0 if geometry differs
+        mRel.copy(lsrc.matrixWorld);
+        for (var n = 0; n < list.length; n++) {
+          var p = list[n];
           dummy.position.set(p.x, SIDEWALK_Y, p.z);
           dummy.rotation.set(0, p.yaw, 0);
           dummy.scale.set(1, 1, 1);
           dummy.updateMatrix();
-          im.setMatrixAt(n, dummy.matrix);
+          mInst.multiplyMatrices(dummy.matrix, mRel);
+          lampIM.setMatrixAt(idx, mInst);
+          lampMeta.push({ g: n & 1, slot: slot });
+          idx++;
         }
-        im.instanceMatrix.needsUpdate = true;
-        scene.add(im);
-
-        if (isLamp) {
-          var slot = /Red/.test(name) ? 'red' : /Amber/.test(name) ? 'amber' : 'green';
-          lamps[gi][slot] = mat;
-        }
-
-        stats.drawCalls++;
-        var g = src.geometry;
-        var t = g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0);
-        stats.tris += t * set.length;
       }
+      lampIM.instanceMatrix.needsUpdate = true;
+      scene.add(lampIM);
+      lamps._im = lampIM;
+      lamps._meta = lampMeta;
+      lamps._lastKey = '';
+      stats.drawCalls++;
+      var lg = lampGeo;
+      var lt = lg.index ? lg.index.count / 3 : (lg.attributes.position ? lg.attributes.position.count / 3 : 0);
+      stats.tris += lt * totalLamps;
     }
     stats.props++;
     stats.instances += list.length;
   }
 
+  var streetReady = false;
   var pending = Object.keys(PROPS).map(function (kind) {
     return new Promise(function (resolve) {
       loader.load(
@@ -188,34 +283,45 @@
   });
 
   Promise.all(pending).then(function () {
+    if (typeof window.__viFreezeStatic === 'function') { try { window.__viFreezeStatic(); } catch (e) {} }
+    if (window.__viPerf && __viPerf.rewarmTextures) { try { __viPerf.rewarmTextures(); } catch (e) {} } // Round-3: async textures upload on budget, not first-sight
+    streetReady = true;
     console.log(
       'vi-street: ' + stats.instances + ' instances across ' + stats.props + ' prop types, ' +
       stats.drawCalls + ' draw calls, ' + Math.round(stats.tris) + ' tris'
     );
   });
 
-  /* ---- traffic light cycle ---------------------------------------------
-     Two phase groups running half a cycle apart. 12 s cycle: 5 s green,
-     1.5 s amber, 5.5 s red. Only the emissive intensity of the three lamp
-     materials changes, so this costs nothing per frame beyond three float
-     writes — no geometry, no draw-call churn. */
   var CYCLE = 12.0, GREEN_T = 5.0, AMBER_T = 1.5;
-  var ON = { red: 3.4, amber: 3.2, green: 3.4 }, OFF = 0.05;
+  var linC = function (hex, mul) {
+    var c = new THREE.Color(hex);
+    if (c.convertSRGBToLinear) c.convertSRGBToLinear();
+    return c.multiplyScalar(mul);
+  };
+  var LAMP_ON = { red: linC(0xff1a10, 3.4), amber: linC(0xff8a10, 3.2), green: linC(0x10ff55, 3.4) };
+  var LAMP_OFF = { red: linC(0x280604, 1.0), amber: linC(0x281804, 1.0), green: linC(0x042810, 1.0) };
   var prevTick = window.__viceTick;
   window.__viceTick = function (dt, tm) {
     if (prevTick) { try { prevTick(dt, tm); } catch (e) { console.warn(e); } }
-    if (!lamps[0].red) return;
-    for (var g = 0; g < 2; g++) {
-      var t = (tm + g * CYCLE * 0.5) % CYCLE;
-      var state = t < GREEN_T ? 'green' : t < GREEN_T + AMBER_T ? 'amber' : 'red';
-      var L = lamps[g];
-      if (L.red) L.red.emissiveIntensity = state === 'red' ? ON.red : OFF;
-      if (L.amber) L.amber.emissiveIntensity = state === 'amber' ? ON.amber : OFF;
-      if (L.green) L.green.emissiveIntensity = state === 'green' ? ON.green : OFF;
+    var im = lamps._im;
+    if (!im) return;
+    var t0 = tm % CYCLE, t1 = (tm + CYCLE * 0.5) % CYCLE;
+    var s0 = t0 < GREEN_T ? 'green' : t0 < GREEN_T + AMBER_T ? 'amber' : 'red';
+    var s1 = t1 < GREEN_T ? 'green' : t1 < GREEN_T + AMBER_T ? 'amber' : 'red';
+    var key = s0 + '|' + s1;
+    if (key === lamps._lastKey) return;
+    lamps._lastKey = key;
+    var meta = lamps._meta;
+    for (var i = 0; i < meta.length; i++) {
+      var m = meta[i];
+      var st = m.g === 0 ? s0 : s1;
+      im.setColorAt(i, m.slot === st ? LAMP_ON[m.slot] : LAMP_OFF[m.slot]);
     }
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
   };
 
   window.__viStreet = {
+    isReady: function () { return streetReady; },
     getStats: function () { return stats; },
     placements: placements,
     lamps: lamps,

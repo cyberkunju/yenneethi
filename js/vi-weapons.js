@@ -134,8 +134,8 @@
     if (typeof THREE.GLTFLoader === 'undefined') return;
     const ld = new THREE.GLTFLoader();
     if (THREE.DRACOLoader) {
-      const dl = new THREE.DRACOLoader();
-      dl.setDecoderPath('assets/vendor/three/draco/');
+      const dl = window.__viDracoShared();
+      dl
       ld.setDRACOLoader(dl);
     }
     const env = typeof CAR_ENV !== 'undefined' ? CAR_ENV : null;
@@ -390,10 +390,12 @@
   }
 
   /* ---------- 7. Explosions (Shared by Grenade & Homing RPG) ---------- */
-  function explodeAt(x, y, z, radius) {
+  function explodeAt(x, y, z, radius, isRPG) {
     const R = radius || 9.0;
-    // Fireball + dark smoke via vi-drive.js pooled particle system
-    if (D() && D().emit) {
+    // Full 3D Volumetric Fireball + Expanding Shockwave + Turbulent Fire/Smoke/Sparks + Firelight + Boom!
+    if (D() && D().triggerExplosion) {
+      D().triggerExplosion(x, y, z, R, { big: !!isRPG || R >= 8.5 });
+    } else if (D() && D().emit) {
       for (let i = 0; i < 28; i++) D().emit(D().fireMat, x, y + 0.5, z, rnd(-13, 13), rnd(1, 11), rnd(-13, 13), rnd(1.3, 3.0), rnd(0.45, 0.9), 1.5);
       for (let i = 0; i < 20; i++) D().emit(D().smokeDark || D().smokeMat, x, y + 1.0, z, rnd(-6, 6), rnd(2.2, 6.5), rnd(-6, 6), rnd(2.2, 3.8), rnd(2.6, 3.8), 0.9);
       const dCam = Math.hypot(x - cam.position.x, y - cam.position.y, z - cam.position.z);
@@ -404,7 +406,7 @@
     }
 
     // Transient flash light
-    flashL.position.set(x, y + 1.5, z); flashL.intensity = 16; S.flash = 0.16;
+    flashL.position.set(x, y + 1.5, z); flashL.intensity = 18; S.flash = 0.18;
 
     // Damage / kill NPCs in blast radius (civilian kills trigger mass-kill tracker!)
     for (const n of npcs) {
@@ -477,10 +479,11 @@
     muz.getWorldPosition(_muzPos);
 
     const g = new THREE.Group();
+    g.userData.__dynamic = true; g.userData.__fx = true;
     const m = grenadeTpl ? grenadeTpl.clone(true) : new THREE.Mesh(grFallbackGeo, grFallbackMat);
     g.add(m);
-    const led = new THREE.Mesh(ledGeo, new THREE.MeshBasicMaterial({ color: 0xff2233 }));
-    led.position.y = 0.08; g.add(led);
+    const led = new THREE.Mesh(ledGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(3.5, 0.25, 0.2) }));
+    led.position.y = 0.09; g.add(led);
     g.position.copy(_muzPos).addScaledVector(_dir, 0.4);
     scene.add(g);
 
@@ -488,7 +491,7 @@
     PROJS.push({
       type: 'grenade', g, led,
       vel: _dir.clone().multiplyScalar(def.throwSpeed).add(S.vel.clone().multiplyScalar(0.35)),
-      life: def.fuseSec, age: 0, blastR: def.blastR, gravity: def.gravity
+      life: def.fuseSec, age: 0, sparkT: 0, blastR: def.blastR, gravity: def.gravity
     });
   }
 
@@ -499,10 +502,11 @@
     muz.getWorldPosition(_muzPos);
 
     const g = new THREE.Group();
+    g.userData.__dynamic = true; g.userData.__fx = true;
     const m = rocketTpl ? rocketTpl.clone(true) : new THREE.Mesh(rktFallbackGeo, rktFallbackMat);
     g.add(m);
-    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffaa33 }));
-    glow.position.z = -0.28; g.add(glow);
+    const glow = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.75, 8).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.6, 1.85, 0.45), transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false }));
+    glow.position.z = -0.58; g.add(glow);
     g.position.copy(_muzPos).addScaledVector(_dir, 0.65);
     g.lookAt(g.position.clone().add(_dir));
     scene.add(g);
@@ -561,14 +565,19 @@
           p.g.position.x = nx; p.g.position.z = nz;
         }
         p.g.rotation.x += dt * 7; p.g.rotation.z += dt * 5;
-        // Blinking LED speeds up near detonation
+        // Blinking LED + live fuse spark trail so thrown grenades are unmistakable in flight!
         const blinkHz = p.life < 0.8 ? 16 : 6;
         p.led.visible = Math.sin(p.age * blinkHz * Math.PI) > 0;
+        p.sparkT -= dt;
+        if (p.sparkT <= 0 && D() && D().emit) {
+          p.sparkT = 0.055;
+          D().emit(D().sparkMat || D().fireMat, p.g.position.x, p.g.position.y + 0.08, p.g.position.z, rnd(-0.6, 0.6), rnd(0.4, 1.4), rnd(-0.6, 0.6), 0.16, 0.22, -0.4);
+        }
 
         if (p.life <= 0) {
           const pos = p.g.position;
           scene.remove(p.g); PROJS.splice(i, 1);
-          explodeAt(pos.x, pos.y, pos.z, p.blastR);
+          explodeAt(pos.x, pos.y, pos.z, p.blastR, false);
         }
       } else if (p.type === 'rpg') {
         // Homing guidance toward locked car or helicopter
@@ -580,7 +589,7 @@
             if (distToTgt < 4.4) {
               // Direct / proximity air-burst detonation!
               scene.remove(p.g); PROJS.splice(i, 1);
-              explodeAt(tp.x, tp.y, tp.z, p.blastR);
+              explodeAt(tp.x, tp.y, tp.z, p.blastR, true);
               continue;
             }
             _toTgt.normalize();
@@ -616,7 +625,7 @@
           const bp = boomPos || p.g.position.clone();
           if (window.__viLights && window.__viLights.fxPoint) window.__viLights.fxPoint.intensity = 0;
           scene.remove(p.g); PROJS.splice(i, 1);
-          explodeAt(bp.x, bp.y, bp.z, p.blastR);
+          explodeAt(bp.x, bp.y, bp.z, p.blastR, true);
           continue;
         }
 
@@ -626,14 +635,15 @@
         if (window.__viLights && window.__viLights.fxPoint) {
           window.__viLights.fxPoint.color.setHex(0xff8822);
           window.__viLights.fxPoint.position.copy(_stepNext);
-          window.__viLights.fxPoint.intensity = 6;
+          window.__viLights.fxPoint.distance = 22;
+          window.__viLights.fxPoint.intensity = 9;
         }
-        // Pooled smoke trail
+        // Dense blazing rocket exhaust + curling white-grey contrail smoke!
         p.smokeT -= dt;
         if (p.smokeT <= 0 && D() && D().emit) {
-          p.smokeT = 0.022;
-          D().emit(D().smokeMat, p.g.position.x, p.g.position.y, p.g.position.z, rnd(-0.6, 0.6), rnd(0.2, 1.0), rnd(-0.6, 0.6), 0.75, 1.1, 0.55);
-          D().emit(D().fireMat, p.g.position.x, p.g.position.y, p.g.position.z, 0, 0, 0, 0.45, 0.16, 0.9);
+          p.smokeT = 0.016;
+          D().emit(D().smokeMat, p.g.position.x, p.g.position.y, p.g.position.z, rnd(-0.7, 0.7), rnd(0.2, 1.1), rnd(-0.7, 0.7), 0.92, 1.35, 0.72);
+          D().emit(D().fireMat, p.g.position.x, p.g.position.y, p.g.position.z, rnd(-0.4, 0.4), rnd(-0.2, 0.4), rnd(-0.4, 0.4), 0.68, 0.22, 1.0);
         }
       }
     }

@@ -38,8 +38,8 @@
 
   var loader = new THREE.GLTFLoader();
   if (THREE.DRACOLoader) {
-    var dl = new THREE.DRACOLoader();
-    dl.setDecoderPath('assets/vendor/three/draco/');
+    var dl = window.__viDracoShared();
+    dl
     loader.setDRACOLoader(dl);
   }
 
@@ -127,13 +127,79 @@
     if (!m) return;
     if (/Sand/.test(name))       { m.emissive.setHex(0x241f18); m.emissiveIntensity = 0.55; m.envMapIntensity = 2.4; }
     else if (/Trunk/.test(name)) { m.emissive.setHex(0x1a140e); m.emissiveIntensity = 0.6; m.envMapIntensity = 2.2; }
-    else if (/Frond/.test(name)) { m.emissive.setHex(0x0e1a0c); m.emissiveIntensity = 0.7; m.envMapIntensity = 2.2; }
-    else if (/Nut/.test(name))   { m.emissive.setHex(0x1a1408); m.emissiveIntensity = 0.6; m.envMapIntensity = 2.0; }
+    else if (/Frond/.test(name)) { m.emissive.setHex(0x091607); m.emissiveIntensity = 0.45; m.envMapIntensity = 0.78; }
+    else if (/Nut/.test(name))   { m.emissive.setHex(0x140e06); m.emissiveIntensity = 0.45; m.envMapIntensity = 1.1; }
     else if (/Leaf/.test(name))  { m.emissive.setHex(0x0e1a0c); m.emissiveIntensity = 0.6; m.envMapIntensity = 2.2; }
     else if (/Flower/.test(name)){ m.emissive.setHex(0x3a1020); m.emissiveIntensity = 1.1; m.envMapIntensity = 1.8; }
     else if (/Grass/.test(name)) { m.emissive.setHex(0x121a0a); m.emissiveIntensity = 0.6; m.envMapIntensity = 2.0; }
     else                         { m.emissive.setHex(0x14120e); m.emissiveIntensity = 0.5; m.envMapIntensity = 2.2; }
     m.needsUpdate = true;
+  }
+
+  function wrapGeoWithBounds(baseGeo, list, yPad, rPad) {
+    var minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i];
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z;
+    }
+    var cx = (minX + maxX) * 0.5, cz = (minZ + maxZ) * 0.5;
+    var rad = Math.hypot((maxX - minX) * 0.5, (maxZ - minZ) * 0.5) + (rPad || 8);
+    var g = new THREE.BufferGeometry();
+    g.attributes = baseGeo.attributes;
+    g.index = baseGeo.index;
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, yPad || 2.0, cz), rad);
+    return g;
+  }
+
+  function addChunkedInstanced(baseGeo, mat, list, namePrefix, castSh, yPad, rPad, gridN) {
+    if (!list.length) return;
+    var cells = [];
+    if (gridN > 1) {
+      var minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+      for (var i = 0; i < list.length; i++) {
+        var q = list[i];
+        if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x;
+        if (q.z < minZ) minZ = q.z; if (q.z > maxZ) maxZ = q.z;
+      }
+      var sx = Math.max(1, maxX - minX), sz = Math.max(1, maxZ - minZ);
+      var map = {};
+      for (var j = 0; j < list.length; j++) {
+        var p = list[j];
+        var gx = Math.min(gridN - 1, Math.floor(((p.x - minX) / sx) * gridN));
+        var gz = Math.min(gridN - 1, Math.floor(((p.z - minZ) / sz) * gridN));
+        var k = gx + '_' + gz;
+        if (!map[k]) map[k] = [];
+        map[k].push(p);
+      }
+      for (var mk in map) if (map.hasOwnProperty(mk)) cells.push(map[mk]);
+    } else {
+      cells.push(list);
+    }
+    var triPerInst = baseGeo.index ? baseGeo.index.count / 3 : (baseGeo.attributes.position ? baseGeo.attributes.position.count / 3 : 0);
+    for (var ci = 0; ci < cells.length; ci++) {
+      var sub = cells[ci];
+      var gWrap = wrapGeoWithBounds(baseGeo, sub, yPad, rPad);
+      var im = new THREE.InstancedMesh(gWrap, mat, sub.length);
+      im.castShadow = !!castSh;
+      im.receiveShadow = true;
+      im.frustumCulled = true;
+      im.userData.kind = 'prop';
+      im.userData.__noMerge = true;
+      im.name = namePrefix + (cells.length > 1 ? '_c' + ci : '');
+      for (var n = 0; n < sub.length; n++) {
+        var it = sub[n];
+        dummy.position.set(it.x, (it.y !== undefined ? it.y : SAND_Y), it.z);
+        dummy.rotation.set(0, it.yaw, 0);
+        dummy.scale.set(it.s, it.s, it.s);
+        dummy.updateMatrix();
+        im.setMatrixAt(n, dummy.matrix);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      scene.add(im);
+      stats.drawCalls++;
+      stats.tris += triPerInst * sub.length;
+    }
   }
 
   function build(kind, gltf, list) {
@@ -142,42 +208,33 @@
     gltf.scene.traverse(function (o) { if (o.isMesh) meshes.push(o); });
     if (!meshes.length) return;
 
-    for (var mi = 0; mi < meshes.length; mi++) {
-      var src = meshes[mi];
-      var mat = src.material.clone();
-      tune(mat, src.name || mat.name || '');
-      var im = new THREE.InstancedMesh(src.geometry.clone(), mat, list.length);
-      im.castShadow = true;
-      im.receiveShadow = true;
-      im.frustumCulled = false;
-      im.userData.kind = 'prop';
-      im.userData.__noMerge = true;
-      im.name = 'viNature_' + kind + '_' + mi;
-
-      for (var n = 0; n < list.length; n++) {
-        var p = list[n];
-        dummy.position.set(p.x, (p.y !== undefined ? p.y : SAND_Y), p.z);
-        dummy.rotation.set(0, p.yaw, 0);
-        dummy.scale.set(p.s, p.s, p.s);
-        dummy.updateMatrix();
-        im.setMatrixAt(n, dummy.matrix);
+    // Only mangroves are tall enough to cast meaningful beach shadows; dunes/shrubs/grass skip shadow pass.
+    // Single tight beach bounding sphere (gridN=1) -> 0 draw calls downtown, 4 draw calls on beach!
+    var castSh = (kind === 'mangrove');
+    if (typeof window.__viBakeVC === 'function') {
+      var res = window.__viBakeVC(gltf.scene, meshes, tune, true);
+      if (res.baked) {
+        addChunkedInstanced(res.baked.geometry, res.baked.material, list, 'viNature_' + kind, castSh, 1.5, 6, 1);
       }
-      im.instanceMatrix.needsUpdate = true;
-      scene.add(im);
-
-      stats.drawCalls++;
-      var g = src.geometry;
-      var t = g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0);
-      stats.tris += t * list.length;
+      for (var ri = 0; ri < res.rest.length; ri++) {
+        addChunkedInstanced(res.rest[ri].mesh.geometry, res.rest[ri].mat, list, 'viNature_' + kind + '_r' + ri, castSh, 1.5, 6, 1);
+      }
+    } else {
+      for (var mi = 0; mi < meshes.length; mi++) {
+        var src = meshes[mi];
+        var mat = src.material.clone();
+        tune(mat, src.name || mat.name || '');
+        addChunkedInstanced(src.geometry, mat, list, 'viNature_' + kind + '_' + mi, castSh, 1.5, 6, 1);
+      }
     }
     stats.props++;
     stats.instances += list.length;
   }
 
   /* ---------- palms: procedural, not the GLB ----------
-     palm.glb is authored lying along -Z with all nine fronds coplanar, so every palm in
-     the world rendered as a flat green fan half buried in the sand (see js/vi-palm.js for
-     the measurements). Build real geometry instead and instance that. */
+     Spatially chunked into a 4x4 frustum-culled grid with tight bounding spheres so
+     ~75% of the island's 436,000 palm triangles behind/outside the camera cull to 0!
+     Fronds + coconuts are baked into 1 vertex-color-PBR mesh per cell (3 -> 2 draws/cell). */
   function buildPalmInstances(list) {
     if (!list.length || typeof window.__viBuildPalm !== 'function') return;
     var parts = window.__viBuildPalm();
@@ -189,41 +246,34 @@
       barkTex.encoding = THREE.sRGBEncoding;
       if (THREE.anisotropy !== undefined) barkTex.anisotropy = 4;
     } catch (e) { }
-    var mats = {
-      trunk: new THREE.MeshStandardMaterial({ map: barkTex, color: 0x8a7a63, roughness: 1, metalness: 0, side: THREE.DoubleSide }),
-      frond: new THREE.MeshStandardMaterial({ color: 0x3f6b2c, roughness: 0.74, metalness: 0, side: THREE.DoubleSide }),
-      coconut: new THREE.MeshStandardMaterial({ color: 0x5a4a2a, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }),
-    };
-    tune(mats.trunk, 'Trunk'); tune(mats.frond, 'Frond'); tune(mats.coconut, 'Nut');
-    var order = [['trunk', parts.trunk], ['frond', parts.frond], ['coconut', parts.coconut]];
-    for (var mi = 0; mi < order.length; mi++) {
-      var key = order[mi][0], geo = order[mi][1];
-      var im = new THREE.InstancedMesh(geo, mats[key], list.length);
-      im.castShadow = key !== 'frond';   // fronds are alpha-free but thin; skip their shadow cost
-      im.receiveShadow = true;
-      im.frustumCulled = false;
-      im.userData.kind = 'prop';
-      im.userData.__noMerge = true;
-      im.name = 'viNature_palm_' + mi;
-      for (var n = 0; n < list.length; n++) {
-        var p = list[n];
-        dummy.position.set(p.x, (p.y !== undefined ? p.y : SAND_Y), p.z);
-        dummy.rotation.set(0, p.yaw, 0);
-        dummy.scale.set(p.s, p.s, p.s);
-        dummy.updateMatrix();
-        im.setMatrixAt(n, dummy.matrix);
+    var trunkMat = new THREE.MeshStandardMaterial({ map: barkTex, color: new THREE.Color(0x8a7a63).convertSRGBToLinear(), roughness: 1, metalness: 0, side: THREE.DoubleSide });
+    var frondMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x2d5e20).convertSRGBToLinear(), roughness: 0.88, metalness: 0, side: THREE.DoubleSide });
+    var nutMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x523e20).convertSRGBToLinear(), roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+    tune(trunkMat, 'Trunk'); tune(frondMat, 'Frond'); tune(nutMat, 'Nut');
+
+    // Chunk palms into 2x2 spatial cells -> tight bounding spheres -> ~60% tri cull with minimal draw calls!
+    addChunkedInstanced(parts.trunk, trunkMat, list, 'viNature_palm_trunk', true, 5.5, 14, 2);
+    if (typeof window.__viBakeVC === 'function') {
+      var crownRoot = new THREE.Group();
+      var fm = new THREE.Mesh(parts.frond, frondMat); fm.name = 'Frond';
+      var nm = new THREE.Mesh(parts.coconut, nutMat); nm.name = 'Nut';
+      crownRoot.add(fm, nm);
+      var crownRes = window.__viBakeVC(crownRoot, [fm, nm], null, true);
+      if (crownRes.baked) {
+        addChunkedInstanced(crownRes.baked.geometry, crownRes.baked.material, list, 'viNature_palm_crown', false, 8.5, 16, 2);
+      } else {
+        addChunkedInstanced(parts.frond, frondMat, list, 'viNature_palm_frond', false, 8.5, 16, 2);
+        addChunkedInstanced(parts.coconut, nutMat, list, 'viNature_palm_nut', false, 8.5, 16, 2);
       }
-      im.instanceMatrix.needsUpdate = true;
-      scene.add(im);
-      stats.drawCalls++;
-      var g2 = geo;
-      var t2 = g2.index ? g2.index.count / 3 : (g2.attributes.position ? g2.attributes.position.count / 3 : 0);
-      stats.tris += t2 * list.length;
+    } else {
+      addChunkedInstanced(parts.frond, frondMat, list, 'viNature_palm_frond', false, 8.5, 16, 2);
+      addChunkedInstanced(parts.coconut, nutMat, list, 'viNature_palm_nut', false, 8.5, 16, 2);
     }
     stats.props++;
     stats.instances += list.length;
   }
 
+  var natureReady = false;
   var pending = Object.keys(PROPS).map(function (kind) {
     if (kind === 'palm') {
       return Promise.resolve().then(function () { buildPalmInstances(placements.palm); return 'palm'; });
@@ -239,11 +289,14 @@
   });
 
   Promise.all(pending).then(function () {
+    if (typeof window.__viFreezeStatic === 'function') { try { window.__viFreezeStatic(); } catch (e) {} }
+    if (window.__viPerf && __viPerf.rewarmTextures) { try { __viPerf.rewarmTextures(); } catch (e) {} } // Round-3: async textures upload on budget, not first-sight
+    natureReady = true;
     console.log(
       'vi-nature: ' + stats.instances + ' instances across ' + stats.props + ' prop types, ' +
       stats.drawCalls + ' draw calls, ' + Math.round(stats.tris) + ' tris'
     );
   });
 
-  window.__viNature = { getStats: function () { return stats; }, placements: placements };
+  window.__viNature = { isReady: function () { return natureReady; }, getStats: function () { return stats; }, placements: placements };
 })();

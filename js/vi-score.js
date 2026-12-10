@@ -186,12 +186,11 @@
     var tTension = muted ? 0 : Math.min(1, (heat / 3) * 0.7 + (mission ? 0.45 : 0));
 
     var now = ctx.currentTime;
-    layers.pad.gain.setTargetAtTime(tPad, now, 1.2);
-    layers.pulse.gain.setTargetAtTime(tPulse, now, 0.6);
-    layers.tension.gain.setTargetAtTime(tTension, now, 0.8);
-    bus.gain.setTargetAtTime(muted ? 0 : 0.5, now, 0.5);
-
-    state.pad = tPad; state.pulse = tPulse; state.tension = tTension; state.muted = muted;
+    var tBus = muted ? 0 : 0.5;
+    if (Math.abs(tPad - state.pad) > 0.004) { layers.pad.gain.setTargetAtTime(tPad, now, 1.2); state.pad = tPad; }
+    if (Math.abs(tPulse - state.pulse) > 0.008) { layers.pulse.gain.setTargetAtTime(tPulse, now, 0.6); state.pulse = tPulse; }
+    if (Math.abs(tTension - state.tension) > 0.005) { layers.tension.gain.setTargetAtTime(tTension, now, 0.8); state.tension = tTension; }
+    if (muted !== state.muted) { bus.gain.setTargetAtTime(tBus, now, 0.5); state.muted = muted; }
   };
 
   window.__viScore = {

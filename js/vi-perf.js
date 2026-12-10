@@ -8,6 +8,11 @@
   'use strict';
   if (typeof THREE === 'undefined' || typeof scene === 'undefined' || typeof ren === 'undefined') return;
   window.__viPerfActive = true;
+  /* Round-23: request KHR_parallel_shader_compile BEFORE any program compiles.
+   * Measured on this ANGLE build: compileShader becomes async-submit (VS+FS driver
+   * compiles overlap); r128's synchronous status poll then waits at link instead of
+   * serializing VS->FS->link. Boot Jr (WebGLProgram) time was 80% of 33s ready. */
+  try { ren.getContext().getExtension('KHR_parallel_shader_compile'); } catch (e) {}
 
   /* ---------- 0. Permanent Pre-Allocated Light Pool (ZERO runtime shader recompilations!) ----------
    * In Three.js, adding/removing a PointLight or SpotLight changes NUM_POINT_LIGHTS / NUM_SPOT_LIGHTS
@@ -34,9 +39,9 @@
   /* ---------- 2. Quality Presets (Full graphics retained by default!) ---------- */
   const PRESETS = {
     ultra:       { post: 'bloom',  msaa: 4, shadowMode: 'high',  drs: 'native', crowd: 'full',   maxPR: 1.5,  minPR: 1.0,  carDist: 210, carFar: 48, carShDist: 56, npcDist: 105, npcShDist: 32, shadowSize: 2048, shadowCad: 1, shadowSpan: 80, ssao: true },
-    high:        { post: 'bloom',  msaa: 0, shadowMode: 'smart', drs: 'auto',   crowd: 'full',   maxPR: 1.25, minPR: 0.85, carDist: 175, carFar: 38, carShDist: 44, npcDist: 92,  npcShDist: 26, shadowSize: 1024, shadowCad: 2, shadowSpan: 54, ssao: true },
-    balanced:    { post: 'bloom',  msaa: 0, shadowMode: 'smart', drs: 'auto',   crowd: 'medium', maxPR: 1.05, minPR: 0.72, carDist: 145, carFar: 30, carShDist: 34, npcDist: 72,  npcShDist: 20, shadowSize: 768,  shadowCad: 3, shadowSpan: 44, ssao: false },
-    performance: { post: 'direct', msaa: 0, shadowMode: 'fast',  drs: 'auto',   crowd: 'light',  maxPR: 1.0,  minPR: 0.62, carDist: 115, carFar: 24, carShDist: 26, npcDist: 55,  npcShDist: 14, shadowSize: 512,  shadowCad: 4, shadowSpan: 34, ssao: false }
+    high:        { post: 'bloom',  msaa: 0, shadowMode: 'smart', drs: 'auto',   crowd: 'full',   maxPR: 1.25, minPR: 1.0,  carDist: 175, carFar: 38, carShDist: 44, npcDist: 92,  npcShDist: 26, shadowSize: 1024, shadowCad: 2, shadowSpan: 54, ssao: true },
+    balanced:    { post: 'bloom',  msaa: 0, shadowMode: 'smart', drs: 'auto',   crowd: 'medium', maxPR: 1.05, minPR: 0.9,  carDist: 145, carFar: 30, carShDist: 34, npcDist: 72,  npcShDist: 20, shadowSize: 768,  shadowCad: 4, shadowSpan: 42, ssao: false },
+    performance: { post: 'direct', msaa: 0, shadowMode: 'fast',  drs: 'auto',   crowd: 'light',  maxPR: 1.0,  minPR: 0.85, carDist: 115, carFar: 24, carShDist: 26, npcDist: 55,  npcShDist: 14, shadowSize: 512,  shadowCad: 4, shadowSpan: 34, ssao: false }
   };
 
   // Boot-time CPU probe. GPU tier alone is not enough: a 4x-throttled phone and a desktop
@@ -75,7 +80,8 @@
     shadows: 'auto',     // 'auto' | 'high' | 'smart' | 'fast' | 'off'
     post: 'auto',        // 'auto' | 'bloom' | 'grade' | 'direct'
     crowd: 'auto',       // 'auto' | 'full' | 'medium' | 'light'
-    fpsHud: 'off'        // 'off' | 'on'
+    fpsHud: 'off',       // 'off' | 'on'
+    governor: 'auto'     // 'auto' | 'off' — Round-3: 'off' pins quality absolutely (no panic/DRS/downgrade can fire)
   }, (() => { try { return JSON.parse(localStorage.getItem('vi-perf-cfg') || '{}'); } catch (e) { return {}; } })());
 
   const EFF = {
@@ -127,7 +133,7 @@
     EFF.msaa = P.msaa;
     const shMode = CFG.shadows === 'auto' ? P.shadowMode : CFG.shadows;
     EFF.shadowsOn = shMode !== 'off';
-    EFF.shadowCadence = shMode === 'high' ? 1 : shMode === 'smart' ? 2 : 3;
+    EFF.shadowCadence = shMode === 'high' ? 1 : (P.shadowCad || (shMode === 'smart' ? 2 : 3));
     // The custom sun-shadow pass renders the whole scene a second time, so its resolution
     // and cadence are the two biggest shadow knobs on weak hardware.
     EFF.shadowSize = P.shadowSize || 1024;
@@ -189,6 +195,7 @@
         }
       }
     }
+    snapshotBase(); // Round-3 correctness: BASE must track the CURRENT preset (was frozen at 'high' values from script-load, so recovery restored the wrong tier on every other preset)
   }
   snapshotBase();
 
@@ -260,7 +267,7 @@
        is draw-call bound at ~0.124 ms per call, so every chunk removed is real milliseconds;
        raising this from 18,000 to 160,000 collapses most of the city into one chunk per
        material. */
-    const GLOBAL_IDX_LIMIT = 160000;
+    const GLOBAL_IDX_LIMIT = 450000;
     const MAX_VERTS = 24000;
     const DYNAMIC_NAME = /viCrowd|viPerson|viTrafficDriver|viEjected|viHeli|viDio|rotor|beacon|ring|carLOD|gate|door/i;
 
@@ -291,6 +298,7 @@
         color: 0xffffff, vertexColors: true, roughness: 0.7, metalness: 0.1,
         envMapIntensity: 0.85, side: side, fog: true,
       });
+      vm.customProgramCacheKey = () => 'viVCStd_' + side;
       vm.onBeforeCompile = function (shader) {
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', '#include <common>\nattribute float aRough;\nattribute float aMetal;\nvarying float vRough;\nvarying float vMetal;')
@@ -310,7 +318,7 @@
     // correct and lets every such surface in the city collapse into ONE draw call — measured
     // at 4x CPU throttle, the 82 static chunks cost 46% of the frame.
     function canBakeVC(m) {
-      if (!m || m.transparent || m.alphaTest > 0 || m.map || m.alphaMap || m.normalMap || m.roughnessMap || m.metalnessMap || m.emissiveMap || m.aoMap || m.bumpMap) return false;
+      if (!m || m.transparent || m.alphaTest > 0 || m.polygonOffset || m.map || m.alphaMap || m.normalMap || m.roughnessMap || m.metalnessMap || m.emissiveMap || m.aoMap || m.bumpMap) return false;
       // vi-world.js installs its own onBeforeCompile on every PBR material to inject the sun
       // shadow lookup. That must NOT disqualify a material from vertex-colour baking, or the
       // whole batcher silently stops working (measured: vcBaked 4,977 -> 1,457 and draw calls
@@ -380,28 +388,53 @@
       return true;
     }
 
-    // Pass 1: Gather all candidate slices & test CanvasTexture atlas eligibility
+    // Pass 1: Gather all candidate slices & test Mega-Atlas + WebGL2 DataTexture2DArray eligibility
     const rawSlices = []; // { o, start, count, rawMat, cx, cz, hasUv2, hasCol, inTgt }
     const touchedMeshes = new Set();
     const sphCenter = new THREE.Vector3();
-    const texAtlasOk = new Map(); // tex.uuid -> { tex, ok }
+    const texAtlasOk = new Map();     // tex.uuid -> { tex, ok } (pure diffuse <= 512)
+    const emSignAtlasOk = new Map();  // tex.uuid -> { tex, ok } (emissiveMap === map signs <= 1024x640)
+    const pbrQuadAtlasOk = new Map(); // key -> { map, em, norm, rough, ok } (512x512 unit-UV fallback)
+    const useTexArr = !!(ren.capabilities && ren.capabilities.isWebGL2 && THREE.DataTexture2DArray);
+    const pbrArrMap = new Map();      // key -> { key, map, em, norm, rough, layer } (512x512 repeating 4-ch PBR facades!)
+    const shopArrMap = new Map();     // key -> { key, map, em, layer } (1024x160 repeating 2-ch storefront podiums!)
+    function isImgEl(img) { return img && (img instanceof HTMLCanvasElement || img instanceof HTMLImageElement); }
+    function isUnitTex(t) { return t && isImgEl(t.image) && t.repeat.x === 1 && t.repeat.y === 1 && t.offset.x === 0 && t.offset.y === 0; }
+    function isWhiteEm(m) { return !m.emissive || (m.emissive.r > 0.98 && m.emissive.g > 0.98 && m.emissive.b > 0.98); }
 
     scene.traverse(o => {
-      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return;
+      if (!o.isMesh || o.isSkinnedMesh) return;
       if (o.userData.__perfMerged || o.userData.__merged) return;
       const g = o.geometry;
       if (!g || !g.attributes || !g.attributes.position) return;
-      if (g.attributes.position.count > MAX_VERTS) return;
       if (g.morphAttributes && Object.keys(g.morphAttributes).length) return;
       if (Object.prototype.hasOwnProperty.call(o, 'onBeforeRender')) return;
       if (isSkipped(o)) return;
 
       const matProp = o.material;
       if (!matProp) return;
+      // Bake small static untextured InstancedMeshes (parapets, crowns, canopies, AC units, curbs,
+      // barriers, lamp arms, signs, benches, etc.) straight into our vcStd / vcBasic super-chunks!
+      // All of these had frustumCulled=false anyway -> 0 extra tris, -20+ draw calls!
+      if (o.isInstancedMesh) {
+        if (Array.isArray(matProp) || !canBakeVC(matProp)) return;
+        const ic = o.count | 0;
+        if (ic < 1) return;
+        const perCnt = g.index ? g.index.count : g.attributes.position.count;
+        if (perCnt < 3 || ic * (perCnt / 3) > 45000) return;
+        let sx = 0, sz = 0;
+        const _im = new THREE.Matrix4();
+        for (let ii = 0; ii < ic; ii++) { o.getMatrixAt(ii, _im); sx += _im.elements[12]; sz += _im.elements[14]; }
+        const icx = Math.floor((sx / ic) / CELL), icz = Math.floor((sz / ic) / CELL);
+        rawSlices.push({ o, start: 0, count: perCnt * ic, instCount: ic, perCnt, rawMat: matProp, cx: icx, cz: icz, hasUv2: false, hasCol: !!g.attributes.color, inTgt: false });
+        touchedMeshes.add(o);
+        return;
+      }
+      if (g.attributes.position.count > MAX_VERTS) return;
       if (!g.boundingSphere) g.computeBoundingSphere();
       sphCenter.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld);
       const scMax = o.matrixWorld.getMaxScaleOnAxis() || 1;
-      if (g.boundingSphere.radius * scMax > 90) return;
+      if (g.boundingSphere.radius * scMax > 450) return;
 
       const cx = Math.floor(sphCenter.x / CELL);
       const cz = Math.floor(sphCenter.z / CELL);
@@ -411,20 +444,36 @@
 
       const recordSlice = (rawMat, start, count) => {
         if (!rawMat || rawMat.isShaderMaterial || rawMat.isRawShaderMaterial) return false;
-        // Track whether this material's CanvasTexture is non-repeating & <= 512px for Mega-Atlas packing
-        /* `map.image instanceof HTMLCanvasElement` excluded every texture that came from an
-           image file rather than a procedural canvas, which is most of the city — the atlas
-           pass was reporting atlased: 0. drawImage() accepts an HTMLImageElement just as
-           well, so accept both. (Materials with a normal/roughness/emissive map are still
-           excluded above: folding those into a diffuse atlas would silently drop them.) */
-        if (rawMat.isMeshStandardMaterial && !rawMat.isMeshPhysicalMaterial && !rawMat.transparent && !rawMat.normalMap && !rawMat.roughnessMap && !rawMat.emissiveMap && !rawMat.aoMap &&
-            rawMat.map && rawMat.map.image && (rawMat.map.image instanceof HTMLCanvasElement || rawMat.map.image instanceof HTMLImageElement) &&
-            rawMat.map.image.width <= 512 && rawMat.map.image.height <= 512 &&
-            rawMat.map.repeat.x === 1 && rawMat.map.repeat.y === 1 && rawMat.map.offset.x === 0 && rawMat.map.offset.y === 0 &&
-            !(rawMat.onBeforeCompile && rawMat.onBeforeCompile.toString().length > 40 && !(rawMat.userData && rawMat.userData.__sunShadowPatched))) {
-          const entry = texAtlasOk.get(rawMat.map.uuid) || { tex: rawMat.map, ok: true };
-          if (entry.ok && !uvsInUnit(g, start, count)) entry.ok = false;
-          texAtlasOk.set(rawMat.map.uuid, entry);
+        const customShader = !!(rawMat.onBeforeCompile && rawMat.onBeforeCompile.toString().length > 40 && !(rawMat.userData && rawMat.userData.__sunShadowPatched));
+        if (rawMat.isMeshStandardMaterial && !rawMat.isMeshPhysicalMaterial && !rawMat.transparent && !rawMat.aoMap && !customShader && isUnitTex(rawMat.map)) {
+          const iw = rawMat.map.image.width, ih = rawMat.map.image.height;
+          if (!rawMat.normalMap && !rawMat.roughnessMap && !rawMat.emissiveMap && iw <= 512 && ih <= 512) {
+            const entry = texAtlasOk.get(rawMat.map.uuid) || { tex: rawMat.map, ok: true };
+            if (entry.ok && !uvsInUnit(g, start, count)) entry.ok = false;
+            texAtlasOk.set(rawMat.map.uuid, entry);
+          } else if (!rawMat.normalMap && !rawMat.roughnessMap && rawMat.emissiveMap && rawMat.emissiveMap.image === rawMat.map.image && iw <= 1024 && ih <= 640) {
+            const entry = emSignAtlasOk.get(rawMat.map.uuid) || { tex: rawMat.map, ok: true };
+            if (entry.ok && !uvsInUnit(g, start, count)) entry.ok = false;
+            emSignAtlasOk.set(rawMat.map.uuid, entry);
+          } else if (!rawMat.normalMap && !rawMat.roughnessMap && rawMat.emissiveMap && rawMat.emissiveMap.image !== rawMat.map.image &&
+                     useTexArr && iw === 1024 && ih === 160 && isUnitTex(rawMat.emissiveMap) &&
+                     rawMat.emissiveMap.image.width === 1024 && rawMat.emissiveMap.image.height === 160 && isWhiteEm(rawMat)) {
+            const sk = rawMat.map.uuid + '|' + rawMat.emissiveMap.uuid;
+            if (!shopArrMap.has(sk)) shopArrMap.set(sk, { key: sk, map: rawMat.map, em: rawMat.emissiveMap, layer: shopArrMap.size });
+          } else if (rawMat.normalMap && rawMat.roughnessMap && rawMat.emissiveMap &&
+                     iw === 512 && ih === 512 && isUnitTex(rawMat.normalMap) && isUnitTex(rawMat.roughnessMap) && isUnitTex(rawMat.emissiveMap) &&
+                     rawMat.normalMap.image.width === 512 && rawMat.normalMap.image.height === 512 &&
+                     rawMat.roughnessMap.image.width === 512 && rawMat.roughnessMap.image.height === 512 &&
+                     rawMat.emissiveMap.image.width === 512 && rawMat.emissiveMap.image.height === 512) {
+            const pk = rawMat.map.uuid + '|' + rawMat.emissiveMap.uuid + '|' + rawMat.normalMap.uuid + '|' + rawMat.roughnessMap.uuid;
+            if (useTexArr && isWhiteEm(rawMat)) {
+              if (!pbrArrMap.has(pk)) pbrArrMap.set(pk, { key: pk, map: rawMat.map, em: rawMat.emissiveMap, norm: rawMat.normalMap, rough: rawMat.roughnessMap, layer: pbrArrMap.size });
+            } else {
+              const entry = pbrQuadAtlasOk.get(pk) || { key: pk, map: rawMat.map, em: rawMat.emissiveMap, norm: rawMat.normalMap, rough: rawMat.roughnessMap, ok: true };
+              if (entry.ok && !uvsInUnit(g, start, count)) entry.ok = false;
+              pbrQuadAtlasOk.set(pk, entry);
+            }
+          }
         }
         rawSlices.push({ o, start, count, rawMat, cx, cz, hasUv2, hasCol, inTgt });
         return true;
@@ -449,52 +498,205 @@
       }
     });
 
-    // Pass 1.5: Shelf-pack eligible non-repeating procedural CanvasTextures into one 2048x2048 Mega-Atlas!
+    // Pass 1.5: Shelf-pack diffuse, emissive signs, AND 4-channel 512x512 PBR building facades into Mega-Atlases!
     const ATLAS_SZ = 2048, PAD = 2;
-    const atlasRects = new Map(); // tex.uuid -> { u0, v0, du, dv }
-    let atlasTex = null;
-    const atlasMats = new Map(); // key -> MeshStandardMaterial
-    const atlasCands = [];
-    texAtlasOk.forEach((e, uuid) => { if (e.ok) atlasCands.push({ uuid, tex: e.tex, w: e.tex.image.width, h: e.tex.image.height }); });
-    if (atlasCands.length >= 3) {
-      atlasCands.sort((a, b) => b.h - a.h);
+    const maxAniso = Math.min(4, ren.capabilities.getMaxAnisotropy ? ren.capabilities.getMaxAnisotropy() : 4);
+    function drawBleed(ag, img, ax, ay, w, h) {
+      ag.drawImage(img, ax, ay, w, h);
+      ag.drawImage(img, 0, 0, 1, img.height, ax - 1, ay, 1, h);
+      ag.drawImage(img, img.width - 1, 0, 1, img.height, ax + w, ay, 1, h);
+      ag.drawImage(img, 0, 0, img.width, 1, ax, ay - 1, w, 1);
+      ag.drawImage(img, 0, img.height - 1, img.width, 1, ax, ay + h, w, 1);
+    }
+    function buildShelfAtlas(candsMap) {
+      const rects = new Map();
+      const cands = [];
+      candsMap.forEach((e, uuid) => { if (e.ok) cands.push({ uuid, tex: e.tex, w: e.tex.image.width, h: e.tex.image.height }); });
+      if (cands.length < 2) return { tex: null, rects, packed: 0 };
+      cands.sort((a, b) => b.h - a.h);
       const ac = document.createElement('canvas'); ac.width = ATLAS_SZ; ac.height = ATLAS_SZ;
       const ag = ac.getContext('2d');
       let ax = PAD, ay = PAD, rowH = 0, packed = 0;
-      for (let i = 0; i < atlasCands.length; i++) {
-        const it = atlasCands[i];
+      for (let i = 0; i < cands.length; i++) {
+        const it = cands[i];
         if (ax + it.w + PAD > ATLAS_SZ) { ax = PAD; ay += rowH + PAD; rowH = 0; }
         if (ay + it.h + PAD > ATLAS_SZ) break;
-        // Draw with 1px edge bleed so mipmaps never bleed black/neighbor borders
-        ag.drawImage(it.tex.image, ax, ay, it.w, it.h);
-        ag.drawImage(it.tex.image, 0, 0, 1, it.h, ax - 1, ay, 1, it.h);
-        ag.drawImage(it.tex.image, it.w - 1, 0, 1, it.h, ax + it.w, ay, 1, it.h);
-        ag.drawImage(it.tex.image, 0, 0, it.w, 1, ax, ay - 1, it.w, 1);
-        ag.drawImage(it.tex.image, 0, it.h - 1, it.w, 1, ax, ay + it.h, it.w, 1);
+        drawBleed(ag, it.tex.image, ax, ay, it.w, it.h);
         const u0 = ax / ATLAS_SZ, du = it.w / ATLAS_SZ;
-        // WebGL flipY=true: canvas top ay -> v1 = 1 - ay/ATLAS_SZ; canvas bottom ay+h -> v0 = 1 - (ay+h)/ATLAS_SZ
         const v0 = 1 - (ay + it.h) / ATLAS_SZ, dv = it.h / ATLAS_SZ;
-        atlasRects.set(it.uuid, { u0, v0, du, dv });
+        rects.set(it.uuid, { u0, v0, du, dv });
         ax += it.w + PAD;
         if (it.h > rowH) rowH = it.h;
         packed++;
       }
-      if (packed >= 3) {
-        atlasTex = new THREE.CanvasTexture(ac);
-        atlasTex.encoding = THREE.sRGBEncoding;
-        atlasTex.anisotropy = Math.min(4, ren.capabilities.getMaxAnisotropy ? ren.capabilities.getMaxAnisotropy() : 4);
-        atlasTex.needsUpdate = true;
-        batchStats.atlased = packed;
-      } else {
-        atlasRects.clear();
-      }
+      if (packed < 2) { rects.clear(); return { tex: null, rects, packed: 0 }; }
+      const at = new THREE.CanvasTexture(ac);
+      at.encoding = THREE.sRGBEncoding;
+      at.anisotropy = maxAniso;
+      at.needsUpdate = true;
+      return { tex: at, rects, packed };
     }
+    const diffAtlas = buildShelfAtlas(texAtlasOk);
+    const atlasTex = diffAtlas.tex, atlasRects = diffAtlas.rects;
+    const emSignAtlas = buildShelfAtlas(emSignAtlasOk);
+    const emSignTex = emSignAtlas.tex, emSignRects = emSignAtlas.rects;
+
+    // WebGL2 DataTexture2DArray packing: collapses ALL repeating-UV 512x512 4-ch PBR building facades
+    // (13 materials -> 1 draw call!) AND ALL 1024x160 2-ch storefront podiums (4 materials -> 1 draw call!)
+    // with ZERO tiling seams, full mipmaps + anisotropy, and 100% pixel-identical sRGB/normal/roughness PBR!
+    function buildTex2DArray(images, w, h) {
+      const depth = images.length;
+      const buf = new Uint8Array(w * h * 4 * depth);
+      const rowBytes = w * 4;
+      const tmpC = document.createElement('canvas'); tmpC.width = w; tmpC.height = h;
+      const tmpG = tmpC.getContext('2d', { willReadFrequently: true });
+      for (let li = 0; li < depth; li++) {
+        const img = images[li];
+        let src;
+        if (img instanceof HTMLCanvasElement) {
+          src = img.getContext('2d').getImageData(0, 0, w, h).data;
+        } else {
+          tmpG.clearRect(0, 0, w, h);
+          tmpG.drawImage(img, 0, 0, w, h);
+          src = tmpG.getImageData(0, 0, w, h).data;
+        }
+        const layerOff = li * w * h * 4;
+        // Flip Y so DataTexture2DArray (flipY=false) matches CanvasTexture (flipY=true) orientation & normal-map Y!
+        for (let y = 0; y < h; y++) {
+          const srcOff = (h - 1 - y) * rowBytes;
+          buf.set(src.subarray(srcOff, srcOff + rowBytes), layerOff + y * rowBytes);
+        }
+      }
+      const arrTex = new THREE.DataTexture2DArray(buf, w, h, depth);
+      (window.__viBigTex = window.__viBigTex || []).push(arrTex); // Round-16: freed post-tour in warmCompile finally
+      arrTex.format = THREE.RGBAFormat;
+      arrTex.type = THREE.UnsignedByteType;
+      arrTex.wrapS = THREE.RepeatWrapping;
+      arrTex.wrapT = THREE.RepeatWrapping;
+      arrTex.magFilter = THREE.LinearFilter;
+      arrTex.minFilter = THREE.LinearMipmapLinearFilter;
+      arrTex.generateMipmaps = true;
+      arrTex.anisotropy = maxAniso;
+      arrTex.needsUpdate = true;
+      return arrTex;
+    }
+    function makeDummyTex(srgb, r, g, b) {
+      const dt = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1, THREE.RGBAFormat);
+      if (srgb) dt.encoding = THREE.sRGBEncoding;
+      dt.needsUpdate = true;
+      return dt;
+    }
+    let pbrArrMat = null, shopArrMat = null;
+    const arrReplacedTex = new Set();
+    if (useTexArr && pbrArrMap.size >= 2) {
+      const list = Array.from(pbrArrMap.values());
+      const uArrMap = buildTex2DArray(list.map(e => e.map.image), 512, 512);
+      const uArrEm = buildTex2DArray(list.map(e => e.em.image), 512, 512);
+      const uArrNorm = buildTex2DArray(list.map(e => e.norm.image), 512, 512);
+      const uArrRough = buildTex2DArray(list.map(e => e.rough.image), 512, 512);
+      list.forEach(e => { arrReplacedTex.add(e.map); arrReplacedTex.add(e.em); arrReplacedTex.add(e.norm); arrReplacedTex.add(e.rough); });
+      const dSRGB = makeDummyTex(true, 255, 255, 255);
+      const dLin = makeDummyTex(false, 128, 128, 255);
+      pbrArrMat = new THREE.MeshStandardMaterial({
+        map: dSRGB, emissiveMap: dSRGB, normalMap: dLin, roughnessMap: dLin,
+        color: 0xffffff, vertexColors: true,
+        emissive: new THREE.Color(1, 1, 1), emissiveIntensity: 1.0,
+        roughness: 1.0, metalness: 0.25, envMapIntensity: 1.0, side: THREE.FrontSide
+      });
+      pbrArrMat.customProgramCacheKey = () => 'viTexArr4_pbr';
+      pbrArrMat.onBeforeCompile = function (shader) {
+        shader.uniforms.uArrMap = { value: uArrMap };
+        shader.uniforms.uArrEm = { value: uArrEm };
+        shader.uniforms.uArrNorm = { value: uArrNorm };
+        shader.uniforms.uArrRough = { value: uArrRough };
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nattribute float aLayer;\nattribute float aRough;\nattribute float aMetal;\nattribute float aEmI;\nattribute float aEnvI;\nvarying float vLayer;\nvarying float vRough;\nvarying float vMetal;\nvarying float vEmI;\nvarying float vEnvI;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLayer = aLayer;\nvRough = aRough;\nvMetal = aMetal;\nvEmI = aEmI;\nvEnvI = aEnvI;');
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform highp sampler2DArray uArrMap;\nuniform highp sampler2DArray uArrEm;\nuniform highp sampler2DArray uArrNorm;\nuniform highp sampler2DArray uArrRough;\nvarying float vLayer;\nvarying float vRough;\nvarying float vMetal;\nvarying float vEmI;\nvarying float vEnvI;')
+          .replace('#include <map_fragment>', '{\n  float _li = floor( vLayer + 0.5 );\n  vec4 texelColor = texture( uArrMap, vec3( vUv, _li ) );\n  texelColor = mapTexelToLinear( texelColor );\n  diffuseColor *= texelColor;\n}')
+          .replace('#include <emissivemap_fragment>', '{\n  float _li = floor( vLayer + 0.5 );\n  vec4 emissiveColor = texture( uArrEm, vec3( vUv, _li ) );\n  emissiveColor.rgb = emissiveMapTexelToLinear( emissiveColor ).rgb;\n  totalEmissiveRadiance *= emissiveColor.rgb * vEmI;\n}')
+          .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRough;\n{\n  float _li = floor( vLayer + 0.5 );\n  roughnessFactor *= texture( uArrRough, vec3( vUv, _li ) ).g;\n}')
+          .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMetal;')
+          .replace('#include <normal_fragment_maps>', '{\n  float _li = floor( vLayer + 0.5 );\n  vec3 mapN = texture( uArrNorm, vec3( vUv, _li ) ).xyz * 2.0 - 1.0;\n  mapN.xy *= normalScale;\n  normal = perturbNormal2Arb( -vViewPosition, normal, mapN, faceDirection );\n}')
+          .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n#ifdef USE_ENVMAP\niblIrradiance *= vEnvI;\nradiance *= vEnvI;\n#endif');
+      };
+      pbrArrMat.userData.__viTexArr = true;
+      pbrArrMat.userData.__viTexArrEnv = true;
+      batchStats.atlased += list.length;
+    }
+    if (useTexArr && shopArrMap.size >= 2) {
+      const list = Array.from(shopArrMap.values());
+      const uArrMap = buildTex2DArray(list.map(e => e.map.image), 1024, 160);
+      const uArrEm = buildTex2DArray(list.map(e => e.em.image), 1024, 160);
+      list.forEach(e => { arrReplacedTex.add(e.map); arrReplacedTex.add(e.em); });
+      const dSRGB = makeDummyTex(true, 255, 255, 255);
+      shopArrMat = new THREE.MeshStandardMaterial({
+        map: dSRGB, emissiveMap: dSRGB,
+        color: 0xffffff, vertexColors: true,
+        emissive: new THREE.Color(1, 1, 1), emissiveIntensity: 1.0,
+        roughness: 0.25, metalness: 0.25, envMapIntensity: 0.75, side: THREE.FrontSide
+      });
+      shopArrMat.customProgramCacheKey = () => 'viTexArr2_shop';
+      shopArrMat.onBeforeCompile = function (shader) {
+        shader.uniforms.uArrMap = { value: uArrMap };
+        shader.uniforms.uArrEm = { value: uArrEm };
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nattribute float aLayer;\nattribute float aRough;\nattribute float aMetal;\nattribute float aEmI;\nvarying float vLayer;\nvarying float vRough;\nvarying float vMetal;\nvarying float vEmI;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLayer = aLayer;\nvRough = aRough;\nvMetal = aMetal;\nvEmI = aEmI;');
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform highp sampler2DArray uArrMap;\nuniform highp sampler2DArray uArrEm;\nvarying float vLayer;\nvarying float vRough;\nvarying float vMetal;\nvarying float vEmI;')
+          .replace('#include <map_fragment>', '{\n  float _li = floor( vLayer + 0.5 );\n  vec4 texelColor = texture( uArrMap, vec3( vUv, _li ) );\n  texelColor = mapTexelToLinear( texelColor );\n  diffuseColor *= texelColor;\n}')
+          .replace('#include <emissivemap_fragment>', '{\n  float _li = floor( vLayer + 0.5 );\n  vec4 emissiveColor = texture( uArrEm, vec3( vUv, _li ) );\n  emissiveColor.rgb = emissiveMapTexelToLinear( emissiveColor ).rgb;\n  totalEmissiveRadiance *= emissiveColor.rgb * vEmI;\n}')
+          .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRough;')
+          .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMetal;');
+      };
+      shopArrMat.userData.__viTexArr = true;
+      batchStats.atlased += list.length;
+    }
+
+    // 4-Channel PBR Facade Quad-Atlas fallback (WebGL1 only)
+    const pbrQuadRects = new Map();
+    let pbrQuadTex = null; // { map, em, norm, rough }
+    const pbrCands = [];
+    pbrQuadAtlasOk.forEach((e) => { if (e.ok) pbrCands.push(e); });
+    if (pbrCands.length >= 2) {
+      const nPack = Math.min(16, pbrCands.length);
+      const mkC = () => { const c = document.createElement('canvas'); c.width = ATLAS_SZ; c.height = ATLAS_SZ; return [c, c.getContext('2d')]; };
+      const [cM, gM] = mkC(), [cE, gE] = mkC(), [cN, gN] = mkC(), [cR, gR] = mkC();
+      gN.fillStyle = '#8080ff'; gN.fillRect(0, 0, ATLAS_SZ, ATLAS_SZ);
+      const SLOT = 512, INNER = 508, OFF = 2;
+      for (let i = 0; i < nPack; i++) {
+        const it = pbrCands[i];
+        const colI = i & 3, rowI = i >> 2;
+        const ax = colI * SLOT + OFF, ay = rowI * SLOT + OFF;
+        drawBleed(gM, it.map.image, ax, ay, INNER, INNER);
+        drawBleed(gE, it.em.image, ax, ay, INNER, INNER);
+        drawBleed(gN, it.norm.image, ax, ay, INNER, INNER);
+        drawBleed(gR, it.rough.image, ax, ay, INNER, INNER);
+        const u0 = ax / ATLAS_SZ, du = INNER / ATLAS_SZ;
+        const v0 = 1 - (ay + INNER) / ATLAS_SZ, dv = INNER / ATLAS_SZ;
+        pbrQuadRects.set(it.key, { u0, v0, du, dv });
+      }
+      const mkT = (c, srgb) => {
+        const t = new THREE.CanvasTexture(c);
+        if (srgb) t.encoding = THREE.sRGBEncoding;
+        t.anisotropy = maxAniso;
+        t.needsUpdate = true;
+        return t;
+      };
+      pbrQuadTex = { map: mkT(cM, true), em: mkT(cE, true), norm: mkT(cN, false), rough: mkT(cR, false) };
+      batchStats.atlased += nPack;
+    }
+    batchStats.atlased += diffAtlas.packed + emSignAtlas.packed;
+
+    const atlasMats = new Map();
     function getAtlasMat(m) {
       const qR = Math.round((m.roughness != null ? m.roughness : 0.7) * 4) / 4;
       const qM = Math.round((m.metalness != null ? m.metalness : 0.1) * 4) / 4;
       const em = m.emissive ? m.emissive.getHexString() : '000000';
       const emI = (m.emissiveIntensity || 0).toFixed(2);
-      const k = `${qR}|${qM}|${em}|${emI}|${m.side}`;
+      const k = `D|${qR}|${qM}|${em}|${emI}|${m.side}`;
       let am = atlasMats.get(k);
       if (!am) {
         am = new THREE.MeshStandardMaterial({
@@ -508,6 +710,44 @@
       }
       return am;
     }
+    function getEmSignAtlasMat(m) {
+      const qR = Math.round((m.roughness != null ? m.roughness : 0.25) * 4) / 4;
+      const qM = Math.round((m.metalness != null ? m.metalness : 0.1) * 4) / 4;
+      const em = m.emissive ? m.emissive.getHexString() : 'ffffff';
+      const emI = Math.round((m.emissiveIntensity || 1.25) * 4) / 4;
+      const k = `E|${qR}|${qM}|${em}|${emI}|${m.side}`;
+      let am = atlasMats.get(k);
+      if (!am) {
+        am = new THREE.MeshStandardMaterial({
+          map: emSignTex, emissiveMap: emSignTex, color: 0xffffff, vertexColors: true,
+          roughness: qR, metalness: qM,
+          emissive: m.emissive ? m.emissive.clone() : new THREE.Color(0xffffff),
+          emissiveIntensity: emI,
+          envMapIntensity: m.envMapIntensity != null ? m.envMapIntensity : 0.75,
+          side: m.side
+        });
+        atlasMats.set(k, am);
+      }
+      return am;
+    }
+    function getPbrQuadAtlasMat(m) {
+      const qR = Math.round((m.roughness != null ? m.roughness : 0.25) * 4) / 4;
+      const qM = Math.round((m.metalness != null ? m.metalness : 0.25) * 4) / 4;
+      const emI = Math.round((m.emissiveIntensity || 1.25) * 4) / 4;
+      const k = `P|${qR}|${qM}|${emI}|${m.side}`;
+      let am = atlasMats.get(k);
+      if (!am) {
+        am = new THREE.MeshStandardMaterial({
+          map: pbrQuadTex.map, emissiveMap: pbrQuadTex.em, normalMap: pbrQuadTex.norm, roughnessMap: pbrQuadTex.rough,
+          color: 0xffffff, vertexColors: true, roughness: qR, metalness: qM,
+          emissive: new THREE.Color(0xffffff), emissiveIntensity: emI,
+          envMapIntensity: m.envMapIntensity != null ? m.envMapIntensity : 0.75,
+          side: m.side
+        });
+        atlasMats.set(k, am);
+      }
+      return am;
+    }
 
     // Pass 2: Resolve final canonical material per slice & sum global index counts
     const matGlobalIdx = new Map();
@@ -515,13 +755,14 @@
     for (let i = 0; i < rawSlices.length; i++) {
       const s = rawSlices[i];
       const rawMat = s.rawMat;
-      let mat = null, bakeCol = null, uvRect = null;
+      let mat = null, bakeCol = null, uvRect = null, arrLayer = -1;
       const bakeMode = canBakeVC(rawMat);
+      const pbrKey = (rawMat.map && rawMat.emissiveMap && rawMat.normalMap && rawMat.roughnessMap)
+        ? (rawMat.map.uuid + '|' + rawMat.emissiveMap.uuid + '|' + rawMat.normalMap.uuid + '|' + rawMat.roughnessMap.uuid) : null;
+      const shopKey = (shopArrMat && rawMat.map && rawMat.emissiveMap && !rawMat.normalMap && !rawMat.roughnessMap)
+        ? (rawMat.map.uuid + '|' + rawMat.emissiveMap.uuid) : null;
       if (bakeMode) {
         if (bakeMode === 'basic') {
-          // Self-lit surface: bake the colour it actually shows. For an emissive PBR material
-          // that is emissive * intensity, not the albedo, otherwise lit windows and neon signs
-          // would come out dark.
           mat = getVCBasicMat(rawMat);
           const em = rawMat.emissive;
           const emI = rawMat.emissiveIntensity || 0;
@@ -535,28 +776,57 @@
           bakeCol = rawMat.color;
         }
         batchStats.vcBaked++;
+      } else if (pbrArrMat && pbrKey && pbrArrMap.has(pbrKey) && rawMat.side === THREE.FrontSide && isWhiteEm(rawMat)) {
+        mat = pbrArrMat;
+        bakeCol = rawMat.color;
+        arrLayer = pbrArrMap.get(pbrKey).layer;
+      } else if (shopArrMat && shopKey && shopArrMap.has(shopKey) && rawMat.side === THREE.FrontSide && isWhiteEm(rawMat)) {
+        mat = shopArrMat;
+        bakeCol = rawMat.color;
+        arrLayer = shopArrMap.get(shopKey).layer;
       } else if (atlasTex && rawMat.map && atlasRects.has(rawMat.map.uuid)) {
         mat = getAtlasMat(rawMat);
         bakeCol = rawMat.color;
         uvRect = atlasRects.get(rawMat.map.uuid);
+      } else if (emSignTex && rawMat.map && emSignRects.has(rawMat.map.uuid)) {
+        mat = getEmSignAtlasMat(rawMat);
+        bakeCol = rawMat.color;
+        uvRect = emSignRects.get(rawMat.map.uuid);
+      } else if (pbrQuadTex && pbrKey && pbrQuadRects.has(pbrKey)) {
+        mat = getPbrQuadAtlasMat(rawMat);
+        bakeCol = rawMat.color;
+        uvRect = pbrQuadRects.get(pbrKey);
       } else {
         mat = canonicalMat(rawMat);
       }
       const castSh = mat.isMeshBasicMaterial ? false : !!s.o.castShadow;
       const wantCol = s.hasCol || !!bakeCol;
-      const qR = mat.userData && mat.userData.__viVCAtlas ? Math.min(1, Math.max(0, s.rawMat.roughness != null ? s.rawMat.roughness : 0.7)) : 0.7;
-      const qM = mat.userData && mat.userData.__viVCAtlas ? Math.min(1, Math.max(0, s.rawMat.metalness != null ? s.rawMat.metalness : 0.1)) : 0.1;
-      const baseKey = `${mat.uuid}|${castSh ? 1 : 0}|${s.o.receiveShadow ? 1 : 0}|${s.o.renderOrder}|${s.hasUv2 ? 1 : 0}|${wantCol ? 1 : 0}|${s.inTgt ? 1 : 0}`;
+      const isAttrMat = !!(mat.userData && (mat.userData.__viVCAtlas || mat.userData.__viTexArr));
+      const qR = isAttrMat ? Math.min(1, Math.max(0, s.rawMat.roughness != null ? s.rawMat.roughness : 0.7)) : 0.7;
+      const qM = isAttrMat ? Math.min(1, Math.max(0, s.rawMat.metalness != null ? s.rawMat.metalness : 0.1)) : 0.1;
+      const qEmI = (mat.userData && mat.userData.__viTexArr) ? (s.rawMat.emissiveIntensity != null ? s.rawMat.emissiveIntensity : 1.25) : 1.0;
+      const qEnvI = (mat.userData && mat.userData.__viTexArrEnv) ? (s.rawMat.envMapIntensity != null ? s.rawMat.envMapIntensity : 0.75) : 1.0;
+      const baseKey = `${mat.uuid}|${castSh ? 1 : 0}|${s.o.receiveShadow ? 1 : 0}|${s.o.renderOrder}|${s.hasUv2 ? 1 : 0}|${wantCol ? 1 : 0}`;
       matGlobalIdx.set(baseKey, (matGlobalIdx.get(baseKey) || 0) + s.count);
-      resolvedSlices.push({ o: s.o, start: s.start, count: s.count, mat, castSh, recv: s.o.receiveShadow, ro: s.o.renderOrder, uv2: s.hasUv2, col: wantCol, inTgt: s.inTgt, cx: s.cx, cz: s.cz, baseKey, bakeCol, uvRect, qR, qM });
+      resolvedSlices.push({ o: s.o, start: s.start, count: s.count, instCount: s.instCount || 0, perCnt: s.perCnt || s.count, mat, castSh, recv: s.o.receiveShadow, ro: s.o.renderOrder, uv2: s.hasUv2, col: wantCol, inTgt: s.inTgt, cx: s.cx, cz: s.cz, baseKey, bakeCol, uvRect, qR, qM, qEmI, qEnvI, arrLayer });
     }
 
-    // Pass 3: Assign into buckets — materials <= GLOBAL_IDX_LIMIT merge globally into 1 chunk (eliminates 30-tri fragmentation!)
+    // Pass 3: Assign into buckets — non-shadow chunks merge globally into 1 chunk (<= 450k idx),
+    // while large castShadow chunks (> 90k idx) split into 2x2 quadrants so WebGLShadowMap only
+    // renders the 1 quadrant overlapping the 42-54m shadow frustum (-65% static shadow tris!).
     const buckets = new Map();
     for (let i = 0; i < resolvedSlices.length; i++) {
       const r = resolvedSlices[i];
-      const isGlobal = (matGlobalIdx.get(r.baseKey) || 0) <= GLOBAL_IDX_LIMIT;
-      const key = isGlobal ? r.baseKey : `${r.baseKey}|${r.cx}|${r.cz}`;      let b = buckets.get(key);
+      const tot = matGlobalIdx.get(r.baseKey) || 0;
+      let key;
+      if (tot <= GLOBAL_IDX_LIMIT && (!r.castSh || tot <= 90000)) {
+        key = r.baseKey;
+      } else if (r.castSh && tot <= GLOBAL_IDX_LIMIT) {
+        key = `${r.baseKey}|q${r.cx >= 0 ? 1 : 0}${r.cz >= 0 ? 1 : 0}`;
+      } else {
+        key = `${r.baseKey}|${r.cx}|${r.cz}`;
+      }
+      let b = buckets.get(key);
       if (!b) {
         b = { mat: r.mat, cast: r.castSh, recv: r.recv, ro: r.ro, uv2: r.uv2, col: r.col, inTgt: r.inTgt, slices: [] };
         buckets.set(key, b);
@@ -583,8 +853,10 @@
     });
 
     const v = new THREE.Vector3(), n = new THREE.Vector3(), nm = new THREE.Matrix3();
+    const _instM = new THREE.Matrix4(), _instWM = new THREE.Matrix4(), _instC = new THREE.Color();
     const removedMeshes = new Set();
     let chunksMade = 0;
+    const chunkMeshes = []; // Round-4 mega-merge input
 
     buckets.forEach(b => {
       const valid = b.slices.filter(s => eligible.has(s.o));
@@ -598,45 +870,68 @@
       const uv2 = b.uv2 ? new Float32Array(totalIdx * 2) : null;
       const col = b.col ? new Float32Array(totalIdx * 3) : null;
       const vcAtlas = !!(b.mat.userData && b.mat.userData.__viVCAtlas);
-      const aRough = vcAtlas ? new Float32Array(totalIdx) : null;
-      const aMetal = vcAtlas ? new Float32Array(totalIdx) : null;
+      const texArr = !!(b.mat.userData && b.mat.userData.__viTexArr);
+      const texArrEnv = !!(b.mat.userData && b.mat.userData.__viTexArrEnv);
+      const aRough = (vcAtlas || texArr) ? new Float32Array(totalIdx) : null;
+      const aMetal = (vcAtlas || texArr) ? new Float32Array(totalIdx) : null;
+      const aLayer = texArr ? new Float32Array(totalIdx) : null;
+      const aEmI = texArr ? new Float32Array(totalIdx) : null;
+      const aEnvI = texArrEnv ? new Float32Array(totalIdx) : null;
 
       let vo = 0;
       for (let s = 0; s < valid.length; s++) {
-        const { o, start, count, bakeCol, uvRect, qR, qM } = valid[s];
+        const { o, start, count, instCount, perCnt, bakeCol, uvRect, qR, qM, qEmI, qEnvI, arrLayer } = valid[s];
         let g = o.geometry;
         const P = g.attributes.position;
         let N = g.attributes.normal;
         if (!N) { g = g.clone(); g.computeVertexNormals(); N = g.attributes.normal; }
         const U = g.attributes.uv, U2 = g.attributes.uv2, C = g.attributes.color;
         const I = g.index;
-        nm.getNormalMatrix(o.matrixWorld);
-        const flip = o.matrixWorld.determinant() < 0;
-        const br = bakeCol ? bakeCol.r : 1, bg = bakeCol ? bakeCol.g : 1, bb = bakeCol ? bakeCol.b : 1;
+        const br0 = bakeCol ? bakeCol.r : 1, bg0 = bakeCol ? bakeCol.g : 1, bb0 = bakeCol ? bakeCol.b : 1;
+        const nInst = instCount > 0 ? instCount : 1;
+        const sliceCnt = instCount > 0 ? perCnt : count;
+        const hasIC = instCount > 0 && !!o.instanceColor;
 
-        for (let k = 0; k < count; k += 3) {
-          const idx0 = I ? I.getX(start + k) : (start + k);
-          const idx1 = I ? I.getX(start + k + (flip ? 2 : 1)) : (start + k + (flip ? 2 : 1));
-          const idx2 = I ? I.getX(start + k + (flip ? 1 : 2)) : (start + k + (flip ? 1 : 2));
-          const tri = [idx0, idx1, idx2];
-          for (let j = 0; j < 3; j++) {
-            const vi = tri[j];
-            v.fromBufferAttribute(P, vi).applyMatrix4(o.matrixWorld);
-            pos[vo * 3] = v.x; pos[vo * 3 + 1] = v.y; pos[vo * 3 + 2] = v.z;
-            n.fromBufferAttribute(N, vi).applyMatrix3(nm).normalize();
-            nor[vo * 3] = n.x; nor[vo * 3 + 1] = n.y; nor[vo * 3 + 2] = n.z;
-            if (U) {
-              const uu = U.getX(vi), vv = U.getY(vi);
-              if (uvRect) { uv[vo * 2] = uvRect.u0 + uu * uvRect.du; uv[vo * 2 + 1] = uvRect.v0 + vv * uvRect.dv; }
-              else { uv[vo * 2] = uu; uv[vo * 2 + 1] = vv; }
+        for (let ii = 0; ii < nInst; ii++) {
+          let wm = o.matrixWorld;
+          if (instCount > 0) {
+            o.getMatrixAt(ii, _instM);
+            _instWM.multiplyMatrices(o.matrixWorld, _instM);
+            wm = _instWM;
+          }
+          nm.getNormalMatrix(wm);
+          const flip = wm.determinant() < 0;
+          let br = br0, bg = bg0, bb = bb0;
+          if (hasIC) {
+            o.getColorAt(ii, _instC);
+            br *= _instC.r; bg *= _instC.g; bb *= _instC.b;
+          }
+          for (let k = 0; k < sliceCnt; k += 3) {
+            const idx0 = I ? I.getX(start + k) : (start + k);
+            const idx1 = I ? I.getX(start + k + (flip ? 2 : 1)) : (start + k + (flip ? 2 : 1));
+            const idx2 = I ? I.getX(start + k + (flip ? 1 : 2)) : (start + k + (flip ? 1 : 2));
+            const tri = [idx0, idx1, idx2];
+            for (let j = 0; j < 3; j++) {
+              const vi = tri[j];
+              v.fromBufferAttribute(P, vi).applyMatrix4(wm);
+              pos[vo * 3] = v.x; pos[vo * 3 + 1] = v.y; pos[vo * 3 + 2] = v.z;
+              n.fromBufferAttribute(N, vi).applyMatrix3(nm).normalize();
+              nor[vo * 3] = n.x; nor[vo * 3 + 1] = n.y; nor[vo * 3 + 2] = n.z;
+              if (U) {
+                const uu = U.getX(vi), vv = U.getY(vi);
+                if (uvRect) { uv[vo * 2] = uvRect.u0 + uu * uvRect.du; uv[vo * 2 + 1] = uvRect.v0 + vv * uvRect.dv; }
+                else { uv[vo * 2] = uu; uv[vo * 2 + 1] = vv; }
+              }
+              if (uv2) { const S2 = U2 || U; if (S2) { uv2[vo * 2] = S2.getX(vi); uv2[vo * 2 + 1] = S2.getY(vi); } }
+              if (col) {
+                if (C) { col[vo * 3] = C.getX(vi) * br; col[vo * 3 + 1] = C.getY(vi) * bg; col[vo * 3 + 2] = C.getZ(vi) * bb; }
+                else { col[vo * 3] = br; col[vo * 3 + 1] = bg; col[vo * 3 + 2] = bb; }
+              }
+              if (aRough) { aRough[vo] = qR; aMetal[vo] = qM; }
+              if (aLayer) { aLayer[vo] = arrLayer; aEmI[vo] = qEmI; }
+              if (aEnvI) aEnvI[vo] = qEnvI;
+              vo++;
             }
-            if (uv2) { const S2 = U2 || U; if (S2) { uv2[vo * 2] = S2.getX(vi); uv2[vo * 2 + 1] = S2.getY(vi); } }
-            if (col) {
-              if (C) { col[vo * 3] = C.getX(vi) * br; col[vo * 3 + 1] = C.getY(vi) * bg; col[vo * 3 + 2] = C.getZ(vi) * bb; }
-              else { col[vo * 3] = br; col[vo * 3 + 1] = bg; col[vo * 3 + 2] = bb; }
-            }
-            if (aRough) { aRough[vo] = qR; aMetal[vo] = qM; }
-            vo++;
           }
         }
         removedMeshes.add(o);
@@ -649,6 +944,8 @@
       if (uv2) geo.setAttribute('uv2', new THREE.BufferAttribute(uv2, 2));
       if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
       if (aRough) { geo.setAttribute('aRough', new THREE.BufferAttribute(aRough, 1)); geo.setAttribute('aMetal', new THREE.BufferAttribute(aMetal, 1)); }
+      if (aLayer) { geo.setAttribute('aLayer', new THREE.BufferAttribute(aLayer, 1)); geo.setAttribute('aEmI', new THREE.BufferAttribute(aEmI, 1)); }
+      if (aEnvI) geo.setAttribute('aEnvI', new THREE.BufferAttribute(aEnvI, 1));
       geo.computeBoundingSphere();
 
       const mesh = new THREE.Mesh(geo, b.mat);
@@ -663,8 +960,68 @@
       // Static building hits are handled analytically via fastRaycastCols() -> NEVER push huge merged chunks into `targets`!
       if (b.inTgt) { mesh.userData.kind = 'bld'; mesh.raycast = () => {}; }
       scene.add(mesh);
+      chunkMeshes.push(mesh);
       chunksMade++;
     });
+
+    /* Round-4 mega-merge: fuse same-material chunks into quadrant (2x2) mega-meshes.
+       Chunks are non-indexed soups -> pure typed-array concat, identical triangles.
+       Saves ~24 draw submissions/frame; quadrant split preserves frustum + shadow
+       culling granularity. Falls back per-quad on any mismatch. */
+    try {
+      const megaGroups = new Map();
+      for (const m of chunkMeshes) {
+        const sig = Object.keys(m.geometry.attributes).sort().join(',');
+        const key = m.material.uuid + '|' + sig + '|' + (m.castShadow ? 1 : 0) + '|' + (m.receiveShadow ? 1 : 0) + '|' + (m.renderOrder || 0);
+        if (!megaGroups.has(key)) megaGroups.set(key, []);
+        megaGroups.get(key).push(m);
+      }
+      const mergedAway = new Set();
+      for (const list of megaGroups.values()) {
+        if (list.length < 2) continue;
+        const quads = [[], [], [], []];
+        for (const m of list) {
+          const c = m.geometry.boundingSphere ? m.geometry.boundingSphere.center : { x: 0, z: 0 };
+          quads[(c.x >= 0 ? 1 : 0) + (c.z >= 60 ? 2 : 0)].push(m);
+        }
+        for (const q of quads) {
+          if (q.length < 2) continue;
+          if (q[0].castShadow) continue; // Round-14: quadrant mega-chunks defeat shadow-frustum culling (radius ~350m vs 54m span) — measured +4.6ms downtown shadow cost at 1080p. Keep casters at chunk granularity.
+          try {
+            const attrNames = Object.keys(q[0].geometry.attributes);
+            let mismatch = false;
+            for (const an of attrNames) {
+              const Ctor = q[0].geometry.attributes[an].array.constructor;
+              for (const m of q) if (m.geometry.attributes[an].array.constructor !== Ctor) { mismatch = true; break; }
+              if (mismatch) break;
+            }
+            if (mismatch) continue;
+            const mega = new THREE.BufferGeometry();
+            for (const an of attrNames) {
+              let total = 0;
+              for (const m of q) total += m.geometry.attributes[an].array.length;
+              const arr = new (q[0].geometry.attributes[an].array.constructor)(total);
+              let off = 0;
+              for (const m of q) { arr.set(m.geometry.attributes[an].array, off); off += m.geometry.attributes[an].array.length; }
+              mega.setAttribute(an, new THREE.BufferAttribute(arr, q[0].geometry.attributes[an].itemSize));
+            }
+            mega.computeBoundingSphere();
+            const mm = new THREE.Mesh(mega, q[0].material);
+            mm.castShadow = q[0].castShadow; mm.receiveShadow = q[0].receiveShadow; mm.renderOrder = q[0].renderOrder;
+            mm.matrixAutoUpdate = false; mm.updateMatrix();
+            mm.userData.__perfMerged = true; mm.userData.__merged = true; mm.userData.__mega = true;
+            if (mm.castShadow) staticShadowChunks.push({ mesh: mm, cx: mega.boundingSphere.center.x, cz: mega.boundingSphere.center.z, r: mega.boundingSphere.radius });
+            scene.add(mm);
+            for (const m of q) { mergedAway.add(m); if (m.parent) m.parent.remove(m); }
+          } catch (e) { /* per-quad fallback: keep original chunks */ }
+        }
+      }
+      if (mergedAway.size) {
+        for (let i = staticShadowChunks.length - 1; i >= 0; i--) if (mergedAway.has(staticShadowChunks[i].mesh)) staticShadowChunks.splice(i, 1);
+        mergedAway.forEach(m => { try { m.geometry.dispose(); } catch (e) {} });
+        batchStats.megaMerged = mergedAway.size;
+      }
+    } catch (e) { console.warn('vi-perf mega-merge', e); }
 
     // Cleanly detach merged originals and dispose their unshared geometries & atlased CanvasTextures!
     const geoRef = new Set();
@@ -686,30 +1043,96 @@
       }
     }
 
+    arrReplacedTex.forEach(t => texRef.add(t));
     const stillUsedGeos = new Set();
     const stillUsedTex = new Set();
     scene.traverse(o => {
       if (o.isMesh) {
         if (o.geometry) stillUsedGeos.add(o.geometry);
         const ms = Array.isArray(o.material) ? o.material : [o.material];
-        for (let i = 0; i < ms.length; i++) if (ms[i] && ms[i].map) stillUsedTex.add(ms[i].map);
+        for (let i = 0; i < ms.length; i++) {
+          const m = ms[i];
+          if (!m) continue;
+          if (m.map) stillUsedTex.add(m.map);
+          if (m.emissiveMap) stillUsedTex.add(m.emissiveMap);
+          if (m.normalMap) stillUsedTex.add(m.normalMap);
+          if (m.roughnessMap) stillUsedTex.add(m.roughnessMap);
+        }
       }
     });
     geoRef.forEach(g => { if (!stillUsedGeos.has(g)) { try { g.dispose(); } catch (e) {} } });
     texRef.forEach(t => { if (!stillUsedTex.has(t)) { try { t.dispose(); } catch (e) {} } });
 
-    // Freeze matrixAutoUpdate on all remaining static meshes so Three.js skips redundant matrix multiplies every frame
-    scene.traverse(o => {
-      if (o.isMesh && !o.isSkinnedMesh && !isSkipped(o)) {
-        o.updateMatrix();
-        o.matrixAutoUpdate = false;
+    // Reparent ALL static top-level scene children into ONE `staticRoot` Group with NOOP updateMatrixWorld!
+    // 1) scene.updateMatrixWorld() skips ALL ~460 static world nodes in 1 single check!
+    // 2) renderSunShadow() Pass 2 (dynamic casters) toggles staticRoot.visible = false -> skips ALL 460 static nodes in 1 check!
+    const NOOP_UMW = function () {};
+    const DYN_TOP_NAME = /viCrowd|viPerson|viTrafficDriver|viEjected|viHeli|viDio|viFerris|viCarBlobsIM|viCarBeamsIM|viCarFlaresIM|viFleetInst|viStaticWorld|player|carLOD|rotor/i;
+    function isDynamicTree(o) {
+      if (o.isLight || o.isCamera || o.isSkinnedMesh || o.isSprite) return true;
+      if (o.userData && (o.userData.kind === 'car' || o.userData.kind === 'traffic' || o.userData.kind === 'npc' || o.userData.kind === 'gate' || o.userData.kind === 'heli' || o.userData.__dynamic || o.userData.__fx)) return true;
+      if (o.name && DYN_TOP_NAME.test(o.name)) return true;
+      if (skipRoots.has(o)) return true;
+      return false;
+    }
+    let staticRoot = scene.getObjectByName('viStaticWorld');
+    if (!staticRoot) {
+      staticRoot = new THREE.Group();
+      staticRoot.name = 'viStaticWorld';
+      staticRoot.matrixAutoUpdate = false;
+      staticRoot.updateMatrixWorld = NOOP_UMW;
+      scene.add(staticRoot);
+      window.__viStaticRoot = staticRoot;
+    }
+    function freezeStaticNodes() {
+      const ch = scene.children.slice();
+      for (let i = 0; i < ch.length; i++) {
+        const root = ch[i];
+        if (root === staticRoot || root.updateMatrixWorld === NOOP_UMW) continue;
+        let dyn = false;
+        root.traverse(o => { if (!dyn && isDynamicTree(o)) dyn = true; });
+        if (dyn) continue;
+        // Skip animated groups (vi-city Ferris wheel FW has 18 rotating cabins, SG stage has sweeping beams, beach ferris)
+        if (root.isGroup && root.children.length > 0 && root.children[0].position && (
+          (Math.abs(root.position.x - 150) < 1 && Math.abs(root.position.z + 450) < 1) ||
+          (Math.abs(root.position.x) < 1 && Math.abs(root.position.z - 330) < 1) ||
+          (Math.abs(root.position.x + 85) < 1 && Math.abs(root.position.z - 300) < 1)
+        )) continue;
+        if (typeof rain !== 'undefined' && root === rain) continue;
+        if (typeof splash !== 'undefined' && root === splash) continue;
+        if (typeof sky !== 'undefined' && root === sky) continue;
+        if (typeof trunk !== 'undefined' && root === trunk) { root.visible = false; continue; }
+        if (typeof fronds !== 'undefined' && root === fronds) { root.visible = false; continue; }
+        root.updateMatrixWorld(true);
+        root.traverse(o => { o.matrixAutoUpdate = false; });
+        root.updateMatrixWorld = NOOP_UMW;
+        // Reparent under staticRoot (at world identity, so all local/world matrices stay 100% identical!)
+        staticRoot.add(root);
       }
-      // On mobile/iGPU, disable shadow-map casting on giant (>500 instance) city-wide small decorative InstancedMeshes (palm fronds, bollards, curbs)
-      // Saves 70,000+ shadow triangles per shadow update while keeping buildings, cars, trunks & characters casting crisp shadows!
-      if (!isDiscrete && o.isInstancedMesh && o.count > 500 && o.castShadow) {
-        o.castShadow = false;
-      }
-    });
+      staticRoot.updateMatrixWorld = NOOP_UMW;
+      // Register ALL static/async castShadow meshes (landmarks, palms, street props, ferris) into
+      // staticShadowChunks so distant beach/cross-city shadow casters are culled when outside shadowSpan!
+      const seenSh = new Set(staticShadowChunks.map(s => s.mesh));
+      const tmpW = new THREE.Vector3();
+      scene.traverse(o => {
+        if (!o.isMesh || o.isSkinnedMesh) return;
+        if (!isDiscrete && o.isInstancedMesh && o.count > 500 && o.castShadow) {
+          o.castShadow = false;
+        }
+        if (o.castShadow && !seenSh.has(o) && !isDynamicTree(o) && o.geometry) {
+          if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+          const bs = o.geometry.boundingSphere;
+          if (bs && bs.radius > 0 && bs.radius < 450) {
+            tmpW.copy(bs.center).applyMatrix4(o.matrixWorld);
+            const sc = o.matrixWorld.getMaxScaleOnAxis() || 1;
+            staticShadowChunks.push({ mesh: o, cx: tmpW.x, cz: tmpW.z, r: bs.radius * sc });
+            seenSh.add(o);
+          }
+        }
+      });
+    }
+    freezeStaticNodes();
+    window.__viFreezeStatic = freezeStaticNodes;
 
     batchStats.inMeshes = removedMeshes.size;
     batchStats.outChunks = chunksMade;
@@ -744,7 +1167,7 @@
     if (!root || root._viPruned) return;
     root._viPruned = true;
     root.updateMatrixWorld = function (force) {
-      if (_pruningRenderPass && !this.visible) return;
+      if (_pruningRenderPass && (!this.visible || this._viStill)) return; // Round-2: _viStill subtrees are bit-identical (locals untouched, parent static)
       _origUMW.call(this, force);
     };
   }
@@ -760,12 +1183,24 @@
   const _shPos = new THREE.Vector3();
 
   function setTreeShadow(root, on) {
-    root.traverse(o => {
-      if (o.isMesh) {
-        if (o._origCast === undefined) o._origCast = o.castShadow;
-        o.castShadow = on ? o._origCast : false;
-      }
-    });
+    let list = root._viShMeshes;
+    if (!list || root._viShChildN !== root.children.length) {
+      list = [];
+      root.traverse(o => {
+        if (o.isMesh) {
+          if (o._origCast === undefined) o._origCast = o.castShadow;
+          if (o._origCast) list.push(o);
+        }
+      });
+      root._viShMeshes = list;
+      root._viShChildN = root.children.length;
+    }
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i];
+      o.castShadow = on;
+      if (on) o.layers.enable(2);
+      else o.layers.disable(2);
+    }
   }
 
   let lodSynced = false;
@@ -775,25 +1210,26 @@
     _frus.setFromProjectionMatrix(_pm);
     const cp = cam.position;
 
-    // Cars: visibility-pruned matrices + frustum + distance + shadow-frustum + far steering-wheel cull
+    // Cars: visibility-pruned matrices + frustum + distance + shadow-frustum + Instanced Parametric Fleet!
     if (typeof allCars !== 'undefined') {
       const carD2 = EFF.carDist * EFF.carDist;
       const carShD2 = EFF.carShDist * EFF.carShDist;
       const hCar = typeof heroCar !== 'undefined' ? heroCar : null;
       const curCar = typeof S !== 'undefined' ? S.inCar : null;
+      const fleetInst = window.__viFleetInst || null;
+      if (fleetInst) fleetInst.beginFrame(scene);
       for (let i = 0; i < allCars.length; i++) {
         const car = allCars[i];
         if (!car || !car.g) continue;
         if (!car.g._viPruned) {
           pruneMatrixTree(car.g);
           car._swNode = car.g.getObjectByName && car.g.getObjectByName('steering_wheel');
+          car._lodNode = car.g.getObjectByName && car.g.getObjectByName('carLOD');
+          if (car._lodNode) pruneMatrixTree(car._lodNode);
         }
-        if (!lodSynced && car.g.getObjectByName) {
-          const lod = car.g.getObjectByName('carLOD');
-          if (lod && lod.levels && lod.levels.length >= 2) {
-            lod.levels[1].distance = EFF.carFar;
-            if (lod.levels.length >= 3) lod.levels[2].distance = EFF.carDist + 15;
-          }
+        if (!lodSynced && car._lodNode && car._lodNode.levels && car._lodNode.levels.length >= 2) {
+          car._lodNode.levels[1].distance = EFF.carFar;
+          if (car._lodNode.levels.length >= 3) car._lodNode.levels[2].distance = EFF.carDist + 15;
         }
         const isHero = (car === hCar || car === curCar);
         const p = car.g.position;
@@ -805,6 +1241,14 @@
           vis = _frus.intersectsSphere(_sph);
         }
         car.g.visible = vis;
+        // Batch all visible non-driven, undamaged parametric fleet cars into 7 Body + 7 Wheel InstancedMeshes!
+        const useFleetInst = !!(fleetInst && vis && !isHero && !car._ph && !car.isPolice && car.g.userData.__fleetKind && car._lodNode);
+        if (useFleetInst && fleetInst.pushCar(car, EFF.shadowsOn && d2 < carShD2)) {
+          car._lodNode.visible = false;
+          if (car._shState !== false) { car._shState = false; setTreeShadow(car.g, false); }
+          continue;
+        }
+        if (car._lodNode && !car._lodNode.visible) car._lodNode.visible = true;
         // Hide 7-mesh interior steering wheel on distant passing traffic cars (> 26m) — invisible at distance, -7 draw calls/car!
         if (!isHero && car._swNode) car._swNode.visible = vis && d2 < 26 * 26;
         const wantSh = EFF.shadowsOn && vis && (isHero || d2 < carShD2);
@@ -813,10 +1257,11 @@
           setTreeShadow(car.g, wantSh);
         }
       }
+      if (fleetInst) fleetInst.endFrame();
       if (allCars.length) lodSynced = true;
     }
 
-    // NPCs: visibility-pruned 80-bone trees + tight frustum + distance + shadow-radius culling
+    // NPCs: skip Rocketbox crowd peds owned by vi-crowd.js (avoid double-frustum-culling 644 NPCs every frame!)
     if (typeof npcs !== 'undefined') {
       const npcD2 = EFF.npcDist * EFF.npcDist;
       const npcShD2 = EFF.npcShDist * EFF.npcShDist;
@@ -824,6 +1269,13 @@
         const n = npcs[i];
         if (!n || !n.g) continue;
         if (!n.g._viPruned) pruneMatrixTree(n.g);
+        if (n.viP) {
+          // vi-crowd.js already computes exact visibility; only manage shadow layer here when visible!
+          const vis = n.g.visible;
+          const wantSh = EFF.shadowsOn && vis && ((n.g.position.x - cp.x) ** 2 + (n.g.position.z - cp.z) ** 2 < npcShD2);
+          if (n._shState !== wantSh) { n._shState = wantSh; setTreeShadow(n.g, wantSh); }
+          continue;
+        }
         const p = n.g.position;
         const dx = p.x - cp.x, dz = p.z - cp.z, d2 = dx * dx + dz * dz;
         let vis = false;
@@ -841,19 +1293,33 @@
       }
     }
 
-    // Static building chunks: only cast shadows if their bounding sphere overlaps the active sun shadow frustum!
+    // Static & async shadow casters (buildings, landmarks, palms, ferris, beach props):
+    // only cast shadows if their bounding sphere overlaps the active sun shadow frustum!
     if (staticShadowChunks.length && typeof S !== 'undefined') {
-      const shSpan = (typeof sun !== 'undefined' && sun && sun.shadow && sun.shadow.camera) ? Math.abs(sun.shadow.camera.right) : 60;
+      const shSpan = (EFF.shadowSpan || 54) + 6;
       const px = S.pos.x, pz = S.pos.z;
       for (let i = 0; i < staticShadowChunks.length; i++) {
         const sc = staticShadowChunks[i];
         const dx = sc.cx - px, dz = sc.cz - pz, lim = shSpan + sc.r;
-        sc.mesh.castShadow = EFF.shadowsOn && (dx * dx + dz * dz < lim * lim);
+        const on = EFF.shadowsOn && (dx * dx + dz * dz < lim * lim);
+        if (sc.mesh.castShadow !== on) {
+          sc.mesh.castShadow = on;
+        }
+      }
+    }
+    // Distance-cull tiny 0.4m South Beach grass & shrubs when downtown (>190m away behind skyscrapers -> -2 draws, -48k tris!)
+    const nearBeach = cp.z > 130;
+    const stR = window.__viStaticRoot || null;
+    if (stR && stR._viBeachTiny !== nearBeach) {
+      stR._viBeachTiny = nearBeach;
+      for (let i = 0; i < stR.children.length; i++) {
+        const ch = stR.children[i];
+        if (ch.name === 'viNature_grass' || ch.name === 'viNature_shrub') ch.visible = nearBeach;
       }
     }
   }
 
-  /* ---------- 5. Smart Shadow Cadence + Texel-Snapped Sun Shadow Follow ---------- */
+  /* ---------- 5. Matrix Update (once per frame, skipping all hidden 80-bone subtrees) ---------- */
   let renderFrame = 0;
   let lastRenderCalls = 0, lastRenderTris = 0;
   function beforeRender(s, c) {
@@ -861,32 +1327,6 @@
     // Update visible scene graph matrices ONCE per frame (skipping all hidden 80-bone NPC/crowd/car subtrees!)
     scene.updateMatrixWorld(false);
     renderFrame++;
-    if (!EFF.shadowsOn) {
-      ren.shadowMap.enabled = false;
-      ren.shadowMap.needsUpdate = false;
-      return;
-    }
-    ren.shadowMap.enabled = true;
-    // Update shadow map on cadence (1 = 60Hz, 2 = 30Hz, 3 = 20Hz) -> cuts GPU shadow cost by 50-67% with zero visual loss!
-    const doShadow = (renderFrame % EFF.shadowCadence) === 1 || EFF.shadowCadence <= 1;
-    ren.shadowMap.needsUpdate = doShadow;
-
-    // Texel-snapped sun shadow follow so shadows around the player stay razor-sharp & shimmer-free!
-    if (doShadow && typeof sun !== 'undefined' && sun && sun.shadow && typeof S !== 'undefined') {
-      const sc = sun.shadow.camera;
-      const span = (sc.right - sc.left) || 120;
-      const texel = span / ((sun.shadow.mapSize && sun.shadow.mapSize.width) || 1024);
-      const tx = Math.round(S.pos.x / texel) * texel;
-      const tz = Math.round(S.pos.z / texel) * texel;
-      if (Math.abs(tx - _shPos.x) > 0.01 || Math.abs(tz - _shPos.z) > 0.01) {
-        _shPos.set(tx, 0, tz);
-        if (typeof SUN !== 'undefined' && SUN) {
-          sun.position.set(tx + SUN.x * 160, SUN.y * 160, tz + SUN.z * 160);
-          sun.target.position.set(tx, 0, tz);
-          sun.target.updateMatrixWorld();
-        }
-      }
-    }
   }
   function afterRender() {
     // Capture true scene draw call telemetry (note: afterRender runs right after composer finishes)
@@ -916,6 +1356,7 @@
   fpsBadge.id = 'vi-fps-badge';
   fpsBadge.innerHTML = `<b>60 FPS</b><span>16.7ms · PR 1.00 · ${hwTier}</span>`;
   document.body.appendChild(fpsBadge);
+  const badgeB = fpsBadge.querySelector('b'), badgeS = fpsBadge.querySelector('span'); // Round-2: cache refs (was 2 queries / 0.4s)
 
   function stepDRS(rawDt) {
     const ms = Math.min(Math.max(rawDt * 1000, 4), 100);
@@ -927,12 +1368,12 @@
       if (CFG.fpsHud === 'on') {
         fpsBadge.classList.toggle('warn', dispFps < 48 && dispFps >= 30);
         fpsBadge.classList.toggle('low', dispFps < 30);
-        fpsBadge.querySelector('b').textContent = `${dispFps} FPS`;
-        fpsBadge.querySelector('span').textContent = `${emaMs.toFixed(1)}ms · PR ${curPR.toFixed(2)} · ${EFF.post.toUpperCase()} · ${hwTier}`;
+        badgeB.textContent = `${dispFps} FPS`;
+        badgeS.textContent = `${emaMs.toFixed(1)}ms · PR ${curPR.toFixed(2)} · ${EFF.post.toUpperCase()} · ${hwTier}`;
       }
     }
 
-    if (!EFF.drsEnabled || document.hidden) return;
+    if (!EFF.drsEnabled || CFG.governor === 'off' || document.hidden) return; // Round-3: explicit governor-off pin
     /* The loading screen and the title menu are not gameplay: they run at whatever rate the
        asset pipeline allows. Letting the governor see those frames made it fire the panic
        path before the player had even pressed START — measured panicLevel 1 on an unthrottled
@@ -989,7 +1430,7 @@
       /* Bloom is the last thing to go, and only after the two cheap tiers above have
          already failed. The brief is "smooth without losing the graphics", so a device
          has to be genuinely hopeless before the neon stops glowing. */
-      if (window.__viWorld && __viWorld.setPostMode && EFF.post !== 'direct') {
+      if (CFG.post === 'auto' && window.__viWorld && __viWorld.setPostMode && EFF.post !== 'direct') { // Round-3: explicit post choice is never overridden
         EFF.post = 'direct';
         try { __viWorld.setPostMode('direct'); } catch (e) {}
         panicLevel = Math.max(panicLevel, 3);
@@ -1036,6 +1477,7 @@
         applyPR(Math.max(EFF.minPR, curPR - 0.10));
       } else if (EFF.shadowCadence < 3 && CFG.shadows === 'auto') {
         EFF.shadowCadence = 3;
+        if (window.__viWorld && __viWorld.setShadowCadence) __viWorld.setShadowCadence(3); // Round-3: was a dead write (getStats lied, world kept old cadence)
       } else if (emaMs > 34 && CFG.preset === 'auto' && autoDowngrades < 2 && slowHard > 180) {
         // Resolution is already at the floor and the frame has been > 34 ms for ~3 s: this
         // device cannot hold the tier at any resolution. Step down ONLY the cheap knobs —
@@ -1043,6 +1485,7 @@
         // costs ~1 s and is far worse than the slow frames it is trying to fix.
         autoDowngrades++;
         slowHard = 0;
+        panicLevel = Math.max(panicLevel, 2); // Round-3: slowHard was one-way (recovery never reverted it); enroll in recovery
         EFF.shadowCadence = Math.min(4, EFF.shadowCadence + 1);
         if (window.__viWorld) {
           if (__viWorld.setShadowCadence) __viWorld.setShadowCadence(EFF.shadowCadence);
@@ -1066,46 +1509,155 @@
   function warmCompile() {
     if (compiled) return;
     compiled = true;
-    // Temporarily add/reveal hidden crowd, SWAT, and AW101 helicopter templates during boot so WebGL compiles 100% of shaders up-front!
+    // Initialize instanced traffic fleet batches BEFORE shadow-sweep + compile so CarAtlasInstanced never compiles mid-drive!
+    const fleetWarm = [];
+    if (window.__viFleetInst) {
+      __viFleetInst.init(scene);
+      const fm = __viFleetInst.getMeshes ? __viFleetInst.getMeshes() : [];
+      for (let i = 0; i < fm.length; i++) {
+        if (fm[i] && !fm[i].visible) {
+          fleetWarm.push([fm[i], fm[i].count]);
+          fm[i].visible = true;
+          fm[i].count = Math.max(1, fm[i].count);
+        }
+      }
+    }
+    // Ensure ALL materials (including async GLBs, fleet batches & templates) are shadow-patched and light layers synced BEFORE compile!
+    if (window.__viWorld) {
+      if (__viWorld.syncLightLayers) __viWorld.syncLightLayers();
+      if (__viWorld.sweepShadows) __viWorld.sweepShadows();
+    }
     const toggled = [], tempAdded = [];
     try {
       if (window.__viCrowd && __viCrowd.state) {
         const sc = __viCrowd.state.crowd;
         if (sc && sc[0] && sc[0].g && !sc[0].g.visible) { sc[0].g.visible = true; toggled.push(sc[0].g); }
       }
+      if (typeof allCars !== 'undefined') {
+        const seenKinds = new Set();
+        for (let i = 0; i < allCars.length; i++) {
+          const car = allCars[i];
+          const k = (car && car.g && car.g.userData && car.g.userData.__fleetKind) || (car && car.spec && car.spec.kind) || (i < 4 ? 'f' + i : null);
+          if (car && car.g && k && !seenKinds.has(k)) {
+            seenKinds.add(k);
+            if (!car.g.visible) { car.g.visible = true; toggled.push(car.g); }
+            // Also reveal all LOD levels (including CAR_FAR) so FAR LOD shaders & textures warm-compile at boot!
+            car.g.traverse(o => {
+              if (o.isLOD && o.levels) {
+                for (let li = 0; li < o.levels.length; li++) {
+                  const lv = o.levels[li].object;
+                  if (lv && !lv.visible) { lv.visible = true; toggled.push(lv); }
+                }
+              }
+            });
+          }
+        }
+      }
       if (window.__viPolice && __viPolice.getWarmTemplates) {
         const tpls = __viPolice.getWarmTemplates();
         for (let i = 0; i < tpls.length; i++) {
           const tpl = tpls[i];
           if (tpl && !tpl.parent) {
+            if (window.__viWorld && __viWorld.registerShadowObject) __viWorld.registerShadowObject(tpl);
             tpl.position.set(cam.position.x, -50, cam.position.z);
             scene.add(tpl); tempAdded.push(tpl);
           }
         }
       }
+      // Pre-warm hidden volumetric explosion / wreck-flame / scorch / sprite FX shaders at boot (0 first-blast stutter!)
+      const fxPool = scene.getObjectByName('viFxPool');
+      if (fxPool && !fxPool.visible) {
+        fxPool.visible = true; toggled.push(fxPool);
+        const seenFxMat = new Set();
+        for (let i = 0; i < fxPool.children.length; i++) {
+          const ch = fxPool.children[i];
+          if (!ch || ch.visible || !ch.material) continue;
+          const mk = ch.material.type + '|' + (ch.material.fragmentShader ? ch.material.fragmentShader.length : ch.material.uuid);
+          if (seenFxMat.has(mk)) continue;
+          seenFxMat.add(mk);
+          ch.visible = true;
+          toggled.push(ch);
+        }
+      }
+      /* Round-5: viewpoint tour before compile. ren.compile only acquires programs
+       * for frustum-visible objects from the CURRENT camera — traffic variants and
+       * district props entering view later compiled lazily mid-play (measured:
+       * getProgramInfoLog = 5.4% of downtown JS in a 6s window). Tour 6 poses
+       * (mirroring vi-inspect viewpoints) so every program compiles behind the
+       * loader; camera restored exactly. */
+      const _camPos = cam.position.clone(), _camQuat = cam.quaternion.clone();
+      const _tour = [
+        [[0, 2.1, 38.2], [0, 1.5, 34]],
+        [[6, 3, 228], [0, 1, 280]],
+        [[10, 5, 288], [0, 3, 320]],
+        [[430, 6, -110], [420, 2, -120]],
+        [[0, 260, 230], [0, 20, 0]],
+        [[0, 40, 120], [0, 10, 0]],
+      ];
+      for (let ti = 0; ti < _tour.length; ti++) {
+        cam.position.set(_tour[ti][0][0], _tour[ti][0][1], _tour[ti][0][2]);
+        cam.lookAt(_tour[ti][1][0], _tour[ti][1][1], _tour[ti][1][2]);
+        cam.updateMatrixWorld(true);
+        ren.compile(scene, cam);
+      }
+      cam.position.copy(_camPos); cam.quaternion.copy(_camQuat);
+      cam.updateMatrixWorld(true);
       ren.compile(scene, cam);
+      buildTexQueue();
+      /* Round-10: PACED tour renders. Synchronous back-to-back tour frames queued
+       * ~seconds of driver work that flushed as 300-900ms presentation stalls in
+       * the first gameplay seconds on cold 1080p boots (LoAF blocking=0). Spread
+       * the two renders that matter (1 composer frame for post programs, 1 overhead
+       * for geometry uploads) across title-time frames; abort if play starts.
+       * window.__viTourDone resolves when pacing finishes/aborts (lab awaits it,
+       * simulating title dwell). Camera restored after every step. */
+      window.__viTourDone = new Promise((resolveTour) => {
+        const steps = [
+          () => { // composer frame at street pose: post-chain programs + FBOs
+            cam.position.set(0, 2.1, 38.2); cam.lookAt(0, 1.5, 34); cam.updateMatrixWorld(true);
+            if (window.__viWorld && __viWorld.composer) __viWorld.composer.render();
+            else ren.render(scene, cam);
+          },
+          () => { // overhead coverage: geometry uploads for the whole city
+            const f0 = cam.fov;
+            cam.fov = 150; cam.updateProjectionMatrix();
+            cam.position.set(0, 420, 60); cam.lookAt(0, 0, 60); cam.updateMatrixWorld(true);
+            ren.render(scene, cam);
+            cam.fov = f0; cam.updateProjectionMatrix();
+          },
+        ];
+        let si = 0;
+        const step = () => {
+          const started = window.__viHud && window.__viHud.state && window.__viHud.state.started;
+          if (started || si >= steps.length) {
+            cam.position.copy(_camPos); cam.quaternion.copy(_camQuat); cam.updateMatrixWorld(true);
+            resolveTour();
+            return;
+          }
+          const sp = cam.position.clone(), sq = cam.quaternion.clone(), sf = cam.fov;
+          try { steps[si++](); } catch (e) {}
+          cam.position.copy(sp); cam.quaternion.copy(sq); cam.fov = sf; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
+          setTimeout(step, 120);
+        };
+        setTimeout(step, 30);
+      });
     } catch (e) {} finally {
+      if (window.__viBigTex) { window.__viBigTex = []; } // Round-16: freeing REVERTED — facade emissive arrays re-upload empty (visual gate FAIL 23% street). CPU copies must stay.
+      for (let i = 0; i < fleetWarm.length; i++) { fleetWarm[i][0].visible = false; fleetWarm[i][0].count = fleetWarm[i][1]; }
       for (let i = 0; i < toggled.length; i++) toggled[i].visible = false;
       for (let i = 0; i < tempAdded.length; i++) { scene.remove(tempAdded[i]); tempAdded[i].position.set(0, 0, 0); }
     }
   }
 
-  /* ---------- 7b. Progressive texture pre-warm ----------
-     Shader compilation is not the only first-sighting cost. A texture is only uploaded to
-     the GPU the first time something that uses it is actually drawn, so as the player moves
-     into new parts of the city the uploads land mid-gameplay as frame spikes. Measured over
-     45 s of driving: renderer.info.memory.textures climbed 240 -> 427 while the JS heap
-     stayed flat — ~190 first-use uploads, and instrumenting the THREE texture constructors
-     for that whole window captured zero constructions, which proves they are uploads of
-     already-loaded assets and not a leak. Upload them a few per frame during the first
-     seconds of play instead, where a sub-millisecond cost is invisible. */
   const TEX_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap',
     'aoMap', 'bumpMap', 'displacementMap', 'lightMap', 'specularMap', 'envMap', 'gradientMap',
     'clearcoatMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap', 'sheenColorMap', 'sheenRoughnessMap'];
+  const texWarmedSet = new WeakSet();
   let texQueue = null, texIdx = 0, texWarmFrames = 0, texWarmed = 0, texWarmDone = false;
   function buildTexQueue() {
+    if (!texQueue) { texQueue = []; texIdx = 0; } // Round-3: reset stale index so re-arm after drain actually re-arms (was: texIdx>=len latched texWarmDone forever)
     const seen = new Set();
-    texQueue = [];
+    for (let i = texIdx; i < texQueue.length; i++) seen.add(texQueue[i].uuid);
     scene.traverse(o => {
       const m = o.material;
       if (!m) return;
@@ -1115,28 +1667,90 @@
         if (!mm) continue;
         for (let s = 0; s < TEX_SLOTS.length; s++) {
           const t = mm[TEX_SLOTS[s]];
-          if (t && t.isTexture && !seen.has(t.uuid)) { seen.add(t.uuid); texQueue.push(t); }
+          if (t && t.isTexture && !texWarmedSet.has(t) && !seen.has(t.uuid)) {
+            seen.add(t.uuid);
+            texQueue.push(t);
+          }
         }
       }
     });
-    texIdx = 0;
+    sortTexTail();
+    texWarmDone = (texIdx >= texQueue.length);
     return texQueue.length;
+  }
+  /* Round-6: largest textures first. A single 4096^2 texImage2D costs 130-190ms —
+     whenever it lands mid-play it IS the frame spike (beach arrival measured
+     333ms = 3 calls). Discharging monsters during boot/menu budgets (4ms/frame,
+     loader-covered) instead of the 0.8ms in-game budget removes the class. */
+  function sortTexTail() {
+    if (!texQueue || texIdx >= texQueue.length - 1) return;
+    const tail = texQueue.slice(texIdx);
+    tail.sort((a, b) => {
+      const pa = a.image ? a.image.width * a.image.height : 0;
+      const pb = b.image ? b.image.width * b.image.height : 0;
+      return pb - pa;
+    });
+    for (let i = 0; i < tail.length; i++) texQueue[texIdx + i] = tail[i];
+  }
+  /* Round-6: enqueue a texture that lives in a CUSTOM uniform slot (invisible to
+     the TEX_SLOTS scan) — the A3.1 bake textures (11-26MB each) uploaded on first
+     draw otherwise: measured 200ms stalls at teleports. */
+  function warmTexture(t) {
+    if (!t || !t.isTexture || texWarmedSet.has(t)) return;
+    if (!texQueue) { texQueue = []; texIdx = 0; }
+    for (let i = texIdx; i < texQueue.length; i++) if (texQueue[i] === t) return;
+    texQueue.push(t);
+    sortTexTail();
+    texWarmDone = false;
+  }
+  /* Round-16: drop CPU-side image copies after first GPU upload for STATIC
+   * textures (canvas atlases/facades ~73MB, GLB images, >1MB DataTextures incl.
+   * bake arrays). GPU copies stay resident; three only reads image on re-upload
+   * (version bump) which static textures never trigger. Dynamic-marked textures
+   * (LED redraw) exempt. Context-loss restore would need the CPU copies — the
+   * game has no context-loss handler, so nothing is lost vs today. */
+  function freeStaticImage(t) {
+    try {
+      if (t.userData && t.userData.__viDynamic) return;
+      const img = t.image;
+      if (!img) return;
+      if (img instanceof HTMLCanvasElement || img instanceof HTMLImageElement) { t.image = null; }
+      else if (img.data && img.data.byteLength > (1 << 20)) { img.data = new Uint8Array(0); }
+    } catch (e) {}
   }
   function stepTexWarm() {
     if (texWarmDone) return;
     if (texQueue === null) {
-      // let the first frames settle (and the loading screen finish) before touching the GPU
-      if (++texWarmFrames < 90) return;
+      if (++texWarmFrames < 4) return;
       buildTexQueue();
       return;
     }
-    if (texIdx >= texQueue.length) { texWarmed = texQueue.length; texQueue = null; texWarmDone = true; return; }
+    if (texIdx >= texQueue.length) { texQueue = null; texWarmDone = true; return; }
+    const inMenu = !window.__viHud || !window.__viHud.state || !window.__viHud.state.started;
+    const budgetMs = inMenu ? 4.0 : 0.8;
     const t0 = performance.now();
-    while (texIdx < texQueue.length && performance.now() - t0 < 1.2) {
-      try { ren.initTexture(texQueue[texIdx]); } catch (e) { }
-      texIdx++;
+    while (texIdx < texQueue.length && performance.now() - t0 < budgetMs) {
+      const t = texQueue[texIdx++];
+      if (!texWarmedSet.has(t)) {
+        // Round-9: tour renders already uploaded most textures via first-draw;
+        // re-uploading them here wastes 200ms-class spikes mid-play. r128 stores
+        // __webglTexture in the renderer's properties map (NOT on the texture) —
+        // read it there. (Round-10 correction: t.__webglTexture never exists.)
+        let _resident = false;
+        try { const _pr = ren.properties && ren.properties.get(t); _resident = !!(_pr && _pr.__webglTexture); } catch (e) {}
+        if (_resident) { texWarmedSet.add(t); if (t.userData && t.userData.__viBake && t.image && t.image.data) t.image.data = new Uint16Array(0); continue; }
+        // Round-3: initTexture on a not-yet-loaded image is a version-0 no-op in r128;
+        // marking it warmed was a false-warm (real upload still hit first-draw).
+        // Only latch warmed when the image actually exists; rewarmTextures() re-queues later.
+        try { ren.initTexture(t); if (t.image) { texWarmedSet.add(t); texWarmed++; if (t.userData && t.userData.__viBake && t.image.data) t.image.data = new Uint16Array(0); } } catch (e) { }
+      }
     }
   }
+  window.addEventListener('vi-boot-ready', () => {
+    if (window.__viFreezeStatic) window.__viFreezeStatic();
+    if (window.__viWorld && __viWorld.sweepShadows) __viWorld.sweepShadows();
+    buildTexQueue();
+  });
 
   /* ---------- 8. Hook into __viceTick ---------- */
   const prev = window.__viceTick;
@@ -1163,6 +1777,8 @@
     pruneMatrixTree,
     runStaticBatch,
     warmCompile,
+    rewarmTextures() { buildTexQueue(); }, // Round-3: async GLB completions call this so late textures upload on the boot budget, not on first sight
+    warmTexture(t) { warmTexture(t); }, // Round-6: custom-slot textures (bake textures) enqueue here
     beforeRender,
     afterRender,
     setOption(key, val) {
@@ -1185,7 +1801,7 @@
         batched,
         batchStats,
         texWarmed,
-        texPending: texQueue ? texQueue.length - texIdx : 0,
+        texPending: texQueue ? Math.max(0, texQueue.length - texIdx) : 0,
         panicLevel
       };
     }

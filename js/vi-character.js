@@ -133,30 +133,51 @@
     return new THREE.AnimationClip(clip.name, clip.duration, tracks);
   }
 
-  /* ---------- two-bone IK + world-space bone helpers (zero-allocation, axis-agnostic) ---------- */
+  /* ---------- two-bone IK + world-space bone helpers (zero-allocation, non-recursive local updates!) ----------
+     Previously setWorldQ() called b.updateMatrixWorld(true) which recursively updated ALL 60+ child
+     bones (including 30 fingers) 12-16 times per frame = 2,012 matrix updates/frame for 1 character!
+     updateOne() updates ONLY the bone itself (O(1)) — scene.updateMatrixWorld() finishes the rest ONCE! */
   const _a = new V3(), _b = new V3(), _c = new V3(), _t = new V3(), _e = new V3(), _d = new V3(), _p = new V3(), _q = new Q(), _wq = new Q(), _pq = new Q();
   const _k0 = new V3(), _k1 = new V3();
-  function setWorldQ(b, wq) { b.parent.getWorldQuaternion(_pq); b.quaternion.copy(_pq.invert().multiply(wq)); b.updateMatrixWorld(true); }
-  function rotateBoneTo(b, from, to) {
-    _q.setFromUnitVectors(from.normalize(), to.normalize());
-    b.getWorldQuaternion(_wq); _wq.premultiply(_q); setWorldQ(b, _wq);
+  function updateOne(b) {
+    if (!b) return;
+    b.updateMatrix();
+    if (b.parent) b.matrixWorld.multiplyMatrices(b.parent.matrixWorld, b.matrix);
+    else b.matrixWorld.copy(b.matrix);
   }
-  function rotW(b, axis, ang) { if (!b || !ang) return; _q.setFromAxisAngle(axis, ang); b.getWorldQuaternion(_wq); _wq.premultiply(_q); setWorldQ(b, _wq); }
+  function setWorldQ(b, wq, recurse) {
+    b.parent.getWorldQuaternion(_pq);
+    b.quaternion.copy(_pq.invert().multiply(wq));
+    if (recurse) b.updateMatrixWorld(true);
+    else updateOne(b);
+  }
+  function rotateBoneTo(b, from, to, recurse) {
+    _q.setFromUnitVectors(from.normalize(), to.normalize());
+    b.getWorldQuaternion(_wq); _wq.premultiply(_q); setWorldQ(b, _wq, recurse);
+  }
+  function rotW(b, axis, ang) { if (!b || !ang) return; _q.setFromAxisAngle(axis, ang); b.getWorldQuaternion(_wq); _wq.premultiply(_q); setWorldQ(b, _wq, false); }
   function ik2(up, lo, end, target, pole) {
-    up.getWorldPosition(_a); lo.getWorldPosition(_b); end.getWorldPosition(_c);
+    _a.setFromMatrixPosition(up.matrixWorld);
+    _b.setFromMatrixPosition(lo.matrixWorld);
+    _c.setFromMatrixPosition(end.matrixWorld);
     const l1 = _a.distanceTo(_b), l2 = _b.distanceTo(_c);
     _d.copy(target).sub(_a); const dist = clampN(_d.length(), 0.02, (l1 + l2) * 0.999); _d.normalize();
     _p.copy(pole).sub(_a); _p.addScaledVector(_d, -_p.dot(_d)); if (_p.lengthSq() < 1e-8) _p.set(0, -1, 0); _p.normalize();
     const cosA = clampN((l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist), -1, 1), sinA = Math.sqrt(1 - cosA * cosA);
     _e.copy(_a).addScaledVector(_d, l1 * cosA).addScaledVector(_p, l1 * sinA);
-    rotateBoneTo(up, _k0.copy(_b).sub(_a), _k1.copy(_e).sub(_a));
-    lo.getWorldPosition(_b); end.getWorldPosition(_c);
+    rotateBoneTo(up, _k0.copy(_b).sub(_a), _k1.copy(_e).sub(_a), false);
+    updateOne(lo); updateOne(end);
+    _b.setFromMatrixPosition(lo.matrixWorld);
+    _c.setFromMatrixPosition(end.matrixWorld);
     _t.copy(_a).addScaledVector(_d, dist);
-    rotateBoneTo(lo, _k0.copy(_c).sub(_b), _k1.copy(_t).sub(_b));
+    rotateBoneTo(lo, _k0.copy(_c).sub(_b), _k1.copy(_t).sub(_b), false);
+    updateOne(end);
   }
-  function aimBone(b, child, dirWorld) { // rotate b so (child - b) points along dirWorld
-    b.getWorldPosition(_a); child.getWorldPosition(_b);
-    rotateBoneTo(b, _k0.copy(_b).sub(_a), _k1.copy(dirWorld));
+  function aimBone(b, child, dirWorld) {
+    _a.setFromMatrixPosition(b.matrixWorld);
+    _b.setFromMatrixPosition(child.matrixWorld);
+    rotateBoneTo(b, _k0.copy(_b).sub(_a), _k1.copy(dirWorld), false);
+    updateOne(child);
   }
   // Exact 2-axis hand orientation: points fingers along `aimDir` AND rolls wrist so thumb-side (Index - Pinky) aligns with `thumbUpDir`!
   const _hI = new V3(), _hP = new V3(), _hSide = new V3(), _hWant = new V3(), _hAxis = new V3();
@@ -164,25 +185,28 @@
     const hand = B[side + 'Hand'];
     const mid = B[side + 'HandMiddle1'] || (hand && hand.children.find(c => c.isBone));
     if (!hand || !mid) return;
+    updateOne(mid);
     aimBone(hand, mid, aimDir);
     const idx = B[side + 'HandIndex1'], pnk = B[side + 'HandPinky1'];
     if (!idx || !pnk) return;
-    hand.updateMatrixWorld(true);
-    idx.getWorldPosition(_hI); pnk.getWorldPosition(_hP);
+    updateOne(idx); updateOne(pnk);
+    _hI.setFromMatrixPosition(idx.matrixWorld);
+    _hP.setFromMatrixPosition(pnk.matrixWorld);
     _hAxis.copy(aimDir).normalize();
     _hSide.copy(_hI).sub(_hP); _hSide.addScaledVector(_hAxis, -_hSide.dot(_hAxis));
     _hWant.copy(thumbUpDir); _hWant.addScaledVector(_hAxis, -_hWant.dot(_hAxis));
     if (_hSide.lengthSq() > 1e-6 && _hWant.lengthSq() > 1e-6) {
       _hSide.normalize(); _hWant.normalize();
       const dot = clampN(_hSide.dot(_hWant), -1, 1);
-      const cross = new V3().crossVectors(_hSide, _hWant);
-      const ang = Math.atan2(cross.dot(_hAxis), dot);
+      _hCross.crossVectors(_hSide, _hWant);
+      const ang = Math.atan2(_hCross.dot(_hAxis), dot);
       rotW(hand, _hAxis, ang);
     }
   }
+  const _hCross = new V3();
 
   /* ---------- load ---------- */
-  const ld = new THREE.GLTFLoader(); { const dl = new THREE.DRACOLoader(); dl.setDecoderPath('assets/vendor/three/draco/'); ld.setDRACOLoader(dl); }
+  const ld = new THREE.GLTFLoader(); { const dl = window.__viDracoShared(); ld.setDRACOLoader(dl); }
   const load = u => new Promise((res, rej) => ld.load(u, res, undefined, rej));
   const keys = Object.keys(ROSTER);
   Promise.all([load('assets/models/chars/anims.glb'), ...keys.map(k => load(ROSTER[k].url).catch(e => (console.warn('vi-character: ' + k + ' failed', e), null)))]).then(([an, ...gl]) => {
@@ -195,6 +219,7 @@
       const g = gl[i]; if (!g) return;
       const m = g.scene, R = ROSTER[k];
       m.traverse(o => {
+        if (o.isBone && (!o.parent || !o.parent.isBone)) o.visible = false;
         if (!o.isMesh) return;
         if (R.hide && (R.hide.test(o.name) || (o.material && R.hide.test(o.material.name)))) {
           o.visible = false;
@@ -572,11 +597,15 @@
     gun.visible = !S.inCar;
   }
 
+  let _dioMenuEl = null, _dioNpcTick = 0, _dioShowCache = null;
+  const _dioTagState = { lucy: { x: -1, y: -1, vis: null, sel: null, sm: null }, jason: { x: -1, y: -1, vis: null, sel: null, sm: null } };
+  const _dHips = new V3(), _dPalm = new V3(), _dPole = new V3(), _dDir = new V3();
+
   function stepTitleDiorama(dt, tt) {
     if (!CH.ready || typeof heroCar === 'undefined' || !heroCar) return;
     const hs = window.__viHud ? __viHud.state : { started: true };
-    const menuEl = document.getElementById('vi-menu');
-    const paneOpen = menuEl && menuEl.querySelector('.pane.show');
+    if (!_dioMenuEl) _dioMenuEl = document.getElementById('vi-menu');
+    const paneOpen = _dioMenuEl && _dioMenuEl.querySelector('.pane.show');
     if (!inTitleDiorama) {
       inTitleDiorama = true;
       gun.visible = false;
@@ -587,11 +616,11 @@
       }
     }
     const showTags = !hs.started && !paneOpen && !hs.mapOpen && (!window.__viBoot || __viBoot.isReady());
-    dioWrap.classList.toggle('show', !!showTags);
+    if (_dioShowCache !== showTags) { _dioShowCache = showTags; dioWrap.classList.toggle('show', !!showTags); }
 
     const cp = heroCar.g.position;
-    // Keep random street pedestrians out of the hero title diorama frame so nobody photobombs behind Jason/Lucy!
-    if (typeof npcs !== 'undefined') {
+    // Keep random street pedestrians out of the hero title diorama frame (throttled to 4 Hz!)
+    if (((_dioNpcTick++) & 15) === 0 && typeof npcs !== 'undefined') {
       for (let i = 0; i < npcs.length; i++) {
         const n = npcs[i];
         if (!n || !n.g || n.cop) continue;
@@ -604,9 +633,7 @@
       }
     }
 
-    // Authentic GTA VI promotional diorama:
-    //  - LUCY leaned casually back against the red Ferrari's front hood / front-left fender (left hand resting on hood, right hand on hip)
-    //  - JASON leaned coolly against the Ferrari's rear-left quarter panel / flank (right hand resting on rear haunch, left hand relaxed)
+    // Authentic GTA VI promotional diorama (zero allocations, chain-only matrix updates instead of 4x 80-bone UMW!)
     const spots = {
       lucy:  { x: cp.x - 1.92, z: cp.z + 1.04, yawOff: -0.14, leanX: -0.15, leanZ: 0.05 },
       jason: { x: cp.x + 1.24, z: cp.z + 1.14, yawOff:  0.22, leanX: -0.12, leanZ: -0.09 }
@@ -620,60 +647,65 @@
       const yawToCam = Math.atan2(cam.position.x - sp.x, cam.position.z - sp.z);
       const bodyYaw = yawToCam + sp.yawOff;
       C.model.rotation.set(0, bodyYaw, 0);
-      weights(C, dt, { idle: 1 });
+      weights(C, dt, _wIdleOnly);
       C.mixer.update(dt);
       C.inner.position.set(0, C.baseY, 0);
       C.inner.rotation.set(sp.leanX, 0, sp.leanZ);
-      C.model.updateMatrixWorld(true);
 
       const B = C.bones;
       if (B.Hips && B.LeftArm && B.RightArm) {
+        updateOne(C.model); updateOne(C.inner); updateOne(B.Hips);
+        updateOne(B.Spine); updateOne(B.Spine1); updateOne(B.Spine2); updateOne(B.Neck); updateOne(B.Head);
+        updateOne(B.LeftUpLeg); updateOne(B.LeftLeg); updateOne(B.RightUpLeg); updateOne(B.RightLeg);
+
         _dFwd.set(Math.sin(bodyYaw), 0, Math.cos(bodyYaw));
         _dRight.set(-_dFwd.z, 0, _dFwd.x);
         _dLeft.copy(_dRight).negate();
         const breath = Math.sin((tt || 0) * 1.7 + (k === 'lucy' ? 0 : 1.9)) * 0.011;
 
         if (k === 'lucy') {
-          // Relaxed forward knee bend + subtle weight shift against the front hood
           if (B.RightUpLeg && B.RightLeg) {
             rotW(B.RightUpLeg, _dRight, -0.16);
             rotW(B.RightLeg, _dRight, 0.26);
           }
           if (B.Spine1) rotW(B.Spine1, _dRight, -0.06);
           if (B.Head) rotW(B.Head, up, 0.16);
-          C.model.updateMatrixWorld(true);
-          const hips = B.Hips.getWorldPosition(new V3());
-          // Left hand rests directly onto the red Ferrari front hood!
-          const hoodPalm = new V3(cp.x - 1.56, gy + 0.77 + breath * 0.3, cp.z + 0.74);
-          const leftPole = hips.clone().addScaledVector(_dLeft, 0.55).addScaledVector(up, 0.08).addScaledVector(_dFwd, -0.25);
-          ik2(B.LeftArm, B.LeftForeArm, B.LeftHand, hoodPalm, leftPole);
-          orientHand(B, 'Left', new V3(0.4, -0.82, -0.4).normalize(), _dFwd);
-          // Right hand perched stylishly on her right hip
-          const hipPalm = hips.clone().addScaledVector(_dRight, 0.20).addScaledVector(up, 0.03 + breath).addScaledVector(_dFwd, 0.08);
-          const rightPole = hips.clone().addScaledVector(_dRight, 0.68).addScaledVector(up, 0.06).addScaledVector(_dFwd, -0.18);
-          ik2(B.RightArm, B.RightForeArm, B.RightHand, hipPalm, rightPole);
-          orientHand(B, 'Right', _dLeft.clone().multiplyScalar(0.55).addScaledVector(up, -0.78).addScaledVector(_dFwd, 0.25).normalize(), _dFwd);
+          updateOne(B.Spine2);
+          updateOne(B.LeftShoulder); updateOne(B.LeftArm); updateOne(B.LeftForeArm); updateOne(B.LeftHand);
+          updateOne(B.RightShoulder); updateOne(B.RightArm); updateOne(B.RightForeArm); updateOne(B.RightHand);
+          _dHips.setFromMatrixPosition(B.Hips.matrixWorld);
+          _dPalm.set(cp.x - 1.56, gy + 0.77 + breath * 0.3, cp.z + 0.74);
+          _dPole.copy(_dHips).addScaledVector(_dLeft, 0.55).addScaledVector(up, 0.08).addScaledVector(_dFwd, -0.25);
+          ik2(B.LeftArm, B.LeftForeArm, B.LeftHand, _dPalm, _dPole);
+          _dDir.set(0.4, -0.82, -0.4).normalize();
+          orientHand(B, 'Left', _dDir, _dFwd);
+          _dPalm.copy(_dHips).addScaledVector(_dRight, 0.20).addScaledVector(up, 0.03 + breath).addScaledVector(_dFwd, 0.08);
+          _dPole.copy(_dHips).addScaledVector(_dRight, 0.68).addScaledVector(up, 0.06).addScaledVector(_dFwd, -0.18);
+          ik2(B.RightArm, B.RightForeArm, B.RightHand, _dPalm, _dPole);
+          _dDir.copy(_dLeft).multiplyScalar(0.55).addScaledVector(up, -0.78).addScaledVector(_dFwd, 0.25).normalize();
+          orientHand(B, 'Right', _dDir, _dFwd);
           curlHand(C, 'Left', 0.22); curlHand(C, 'Right', 0.45);
         } else {
-          // Jason: cool slanted lean against the Ferrari rear-left flank
           if (B.LeftUpLeg && B.LeftLeg) {
             rotW(B.LeftUpLeg, _dRight, -0.14);
             rotW(B.LeftLeg, _dRight, 0.22);
           }
           if (B.Spine1) rotW(B.Spine1, _dRight, -0.05);
           if (B.Head) rotW(B.Head, up, -0.20);
-          C.model.updateMatrixWorld(true);
-          const hips = B.Hips.getWorldPosition(new V3());
-          // Right hand rests coolly back against the Ferrari rear quarter haunch!
-          const fenderPalm = new V3(cp.x + 1.18, gy + 0.90 + breath * 0.3, cp.z + 0.88);
-          const rightPole = hips.clone().addScaledVector(_dRight, 0.56).addScaledVector(up, 0.04).addScaledVector(_dFwd, -0.28);
-          ik2(B.RightArm, B.RightForeArm, B.RightHand, fenderPalm, rightPole);
-          orientHand(B, 'Right', new V3(-0.35, -0.85, -0.38).normalize(), _dFwd);
-          // Left hand relaxed near trouser pocket/thigh
-          const pocketPalm = hips.clone().addScaledVector(_dLeft, 0.21).addScaledVector(up, -0.07 + breath).addScaledVector(_dFwd, 0.09);
-          const leftPole = hips.clone().addScaledVector(_dLeft, 0.52).addScaledVector(up, -0.04).addScaledVector(_dFwd, -0.22);
-          ik2(B.LeftArm, B.LeftForeArm, B.LeftHand, pocketPalm, leftPole);
-          orientHand(B, 'Left', up.clone().multiplyScalar(-0.92).addScaledVector(_dFwd, 0.30), _dFwd);
+          updateOne(B.Spine2);
+          updateOne(B.LeftShoulder); updateOne(B.LeftArm); updateOne(B.LeftForeArm); updateOne(B.LeftHand);
+          updateOne(B.RightShoulder); updateOne(B.RightArm); updateOne(B.RightForeArm); updateOne(B.RightHand);
+          _dHips.setFromMatrixPosition(B.Hips.matrixWorld);
+          _dPalm.set(cp.x + 1.18, gy + 0.90 + breath * 0.3, cp.z + 0.88);
+          _dPole.copy(_dHips).addScaledVector(_dRight, 0.56).addScaledVector(up, 0.04).addScaledVector(_dFwd, -0.28);
+          ik2(B.RightArm, B.RightForeArm, B.RightHand, _dPalm, _dPole);
+          _dDir.set(-0.35, -0.85, -0.38).normalize();
+          orientHand(B, 'Right', _dDir, _dFwd);
+          _dPalm.copy(_dHips).addScaledVector(_dLeft, 0.21).addScaledVector(up, -0.07 + breath).addScaledVector(_dFwd, 0.09);
+          _dPole.copy(_dHips).addScaledVector(_dLeft, 0.52).addScaledVector(up, -0.04).addScaledVector(_dFwd, -0.22);
+          ik2(B.LeftArm, B.LeftForeArm, B.LeftHand, _dPalm, _dPole);
+          _dDir.copy(up).multiplyScalar(-0.92).addScaledVector(_dFwd, 0.30);
+          orientHand(B, 'Left', _dDir, _dFwd);
           curlHand(C, 'Left', 0.38); curlHand(C, 'Right', 0.24);
         }
       }
@@ -688,35 +720,55 @@
         ring.scale.setScalar(1.0);
       }
     }
-    updateDioramaTags();
+    updateDioramaTags(showTags);
   }
 
-  function updateDioramaTags() {
+  function updateDioramaTags(preShow) {
     if (!inTitleDiorama || !CH.ready || typeof heroCar === 'undefined' || !heroCar) return;
-    const hs = window.__viHud ? __viHud.state : { started: true };
-    const menuEl = document.getElementById('vi-menu');
-    const paneOpen = menuEl && menuEl.querySelector('.pane.show');
-    const showTags = !hs.started && !paneOpen && !hs.mapOpen && (!window.__viBoot || __viBoot.isReady());
-    dioWrap.classList.toggle('show', !!showTags);
+    let showTags = preShow;
+    if (showTags === undefined) {
+      const hs = window.__viHud ? __viHud.state : { started: true };
+      if (!_dioMenuEl) _dioMenuEl = document.getElementById('vi-menu');
+      const paneOpen = _dioMenuEl && _dioMenuEl.querySelector('.pane.show');
+      showTags = !hs.started && !paneOpen && !hs.mapOpen && (!window.__viBoot || __viBoot.isReady());
+      if (_dioShowCache !== showTags) { _dioShowCache = showTags; dioWrap.classList.toggle('show', !!showTags); }
+    }
     if (!showTags) return;
-    cam.updateMatrixWorld(true);
+    cam.updateMatrixWorld(false);
+    const iw = innerWidth, ih = innerHeight;
     for (const k of ['lucy', 'jason']) {
       const C = CH.chars[k], tag = dioTags[k];
       if (!C || !tag) continue;
+      const st = _dioTagState[k];
       const p = C.model.position, sel = CH.active === k;
       _dProj.set(p.x, p.y + ROSTER[k].height + 0.18, p.z).project(cam);
       if (_dProj.z < 1) {
-        tag.style.left = ((_dProj.x * 0.5 + 0.5) * innerWidth).toFixed(1) + 'px';
-        tag.style.top = ((-_dProj.y * 0.5 + 0.5) * innerHeight).toFixed(1) + 'px';
-        tag.style.display = 'block';
-        tag.classList.toggle('sel', sel);
-        tag.querySelector('small').textContent = sel ? 'ACTIVE' : 'SELECT';
-      } else tag.style.display = 'none';
+        const nx = Math.round((_dProj.x * 0.5 + 0.5) * iw * 2) * 0.5;
+        const ny = Math.round((-_dProj.y * 0.5 + 0.5) * ih * 2) * 0.5;
+        if (st.x !== nx) { st.x = nx; tag.style.left = nx + 'px'; }
+        if (st.y !== ny) { st.y = ny; tag.style.top = ny + 'px'; }
+        if (st.vis !== true) { st.vis = true; tag.style.display = 'block'; }
+        if (st.sel !== sel) {
+          st.sel = sel;
+          tag.classList.toggle('sel', sel);
+          if (!st.sm) st.sm = tag.querySelector('small');
+          if (st.sm) st.sm.textContent = sel ? 'ACTIVE' : 'SELECT';
+        }
+      } else if (st.vis !== false) {
+        st.vis = false;
+        tag.style.display = 'none';
+      }
     }
   }
 
   /* ---------- per-frame ---------- */
   const tmp = new V3(), tmp2 = new V3(), up = new V3(0, 1, 0), fwd = new V3(), right = new V3(), left = new V3();
+  const _hips = new V3(), _freeL = new V3(), _freeR = new V3(), _dirL = new V3(), _dirR = new V3(), _tPt = new V3();
+  const _rT = new V3(), _lT = new V3(), _gf = new V3(), _gfR = new V3(), _gfL = new V3(), _upL = new V3();
+  const _cf = new V3(), _cr = new V3(), _sock = new V3(), _thigh = new V3(), _thighS = new V3(), _shin = new V3();
+  const _spAxis = new V3(), _wl = new V3(), _wr = new V3();
+  const _wState = { idle: 0, walk: 0, run: 0, dance: 0 };
+  const _wIdleOnly = { idle: 1 };
   let lastFaceYaw = 0, swayYaw = 0, swayPitch = 0, lastPitch = 0, animClock = 0;
   const _handPosW = new V3(), _handQuatW = new Q(), _chestPosW = new V3(), _plInvM = new THREE.Matrix4(), _plInvQ = new Q();
   function weights(C, dt, want) {
@@ -748,12 +800,12 @@
       // ---- on foot: locomotion blend, stride-matched ----
       const v = S.vel ? Math.hypot(S.vel.x, S.vel.z) : 0;
       if (v > 0.3) CH.dance = false;
-      const w = { idle: 0, walk: 0, run: 0, dance: 0 };
-      if (CH.dance) w.dance = 1;
-      else if (v < 0.25) w.idle = 1;
-      else if (v < 2.6) { const k = clampN((v - 0.25) / 1.2, 0, 1); w.idle = 1 - k; w.walk = k; }
-      else { const k = clampN((v - 2.6) / 1.6, 0, 1); w.walk = 1 - k; w.run = k; }
-      weights(C, dt, w);
+      _wState.idle = 0; _wState.walk = 0; _wState.run = 0; _wState.dance = 0;
+      if (CH.dance) _wState.dance = 1;
+      else if (v < 0.25) _wState.idle = 1;
+      else if (v < 2.6) { const k = clampN((v - 0.25) / 1.2, 0, 1); _wState.idle = 1 - k; _wState.walk = k; }
+      else { const k = clampN((v - 2.6) / 1.6, 0, 1); _wState.walk = 1 - k; _wState.run = k; }
+      weights(C, dt, _wState);
       if (C.acts.walk) C.acts.walk.timeScale = clampN(v / C.walkV, 0.6, 1.8);
       if (C.acts.run) C.acts.run.timeScale = clampN(v / C.runV, 0.7, 2.2);
       m.position.y = C.baseY; m.position.z = 0;
@@ -761,7 +813,8 @@
       m.updateMatrixWorld(true);
       // airborne: tuck the legs a little (hip flexion forward, knees back)
       if (!S.ground && B.LeftUpLeg) {
-        for (const s of ['Left', 'Right']) { rotW(B[s + 'UpLeg'], right, 0.5); rotW(B[s + 'Leg'], left, 0.8); }
+        rotW(B.LeftUpLeg, right, 0.5); rotW(B.LeftLeg, left, 0.8);
+        rotW(B.RightUpLeg, right, 0.5); rotW(B.RightLeg, left, 0.8);
       }
 
       // Compute organic turn-inertia lag, breathing heave, stride bob & landing dip
@@ -793,42 +846,41 @@
         const wId = window.__viWeapons && window.__viWeapons.getActive ? window.__viWeapons.getActive().id : 'smg';
         const oneHandIdle = (wId === 'grenade' || wId === 'pistol') && S.aim < 0.22 && S.rel <= 0;
         const tw = (pl.upper ? pl.upper.rotation.y : 0);
-        rotW(B.Spine1, up, tw * 0.45); rotW(B.Spine2, up, tw * 0.45);
+        rotW(B.Spine1, up, tw * 0.45);
+        updateOne(B.Spine2);
+        rotW(B.Spine2, up, tw * 0.45);
         if (S.aim > 0.2) rotW(B.Spine2, right, S.pitch * 0.35 * S.aim);
-        m.updateMatrixWorld(true);
+        // Only update the 2 shoulder->hand chains (6 bones) instead of entire 80-bone skeleton!
+        updateOne(B.LeftShoulder); updateOne(B.LeftArm); updateOne(B.LeftForeArm); updateOne(B.LeftHand);
+        updateOne(B.RightShoulder); updateOne(B.RightArm); updateOne(B.RightForeArm); updateOne(B.RightHand);
 
-        const hips = B.Hips.getWorldPosition(new V3());
+        B.Hips.getWorldPosition(_hips);
         const walkSw = Math.sin(S.ph || 0) * Math.min(1, v / 2.2) * (0.16 + sprintK * 0.12);
 
         if (oneHandIdle) {
-          // 1-HANDED DYNAMIC HAND ATTACHMENT: move both arms naturally with stride swing, then LOCK the weapon directly onto RightHand!
-          const freeL = hips.clone().addScaledVector(left, 0.31).addScaledVector(up, -0.08 + breath).addScaledVector(fwd, 0.08 - walkSw);
-          const freeR = hips.clone().addScaledVector(right, 0.30).addScaledVector(up, (wId === 'pistol' ? -0.02 : -0.07) + breath - landDip).addScaledVector(fwd, (wId === 'pistol' ? 0.17 : 0.11) + walkSw);
-          ik2(B.LeftArm, B.LeftForeArm, B.LeftHand, freeL, tmp2.copy(hips).addScaledVector(left, 0.65).addScaledVector(up, -0.15).addScaledVector(fwd, -0.35));
-          ik2(B.RightArm, B.RightForeArm, B.RightHand, freeR, tmp.copy(hips).addScaledVector(right, 0.65).addScaledVector(up, -0.18).addScaledVector(fwd, -0.35));
-          orientHand(B, 'Left', up.clone().multiplyScalar(-0.92).addScaledVector(fwd, 0.32 - walkSw * 0.8), fwd);
-          const rAimDir = wId === 'pistol'
-            ? fwd.clone().multiplyScalar(0.85).addScaledVector(up, -0.52).normalize()
-            : up.clone().multiplyScalar(-0.78).addScaledVector(fwd, 0.62 + walkSw).normalize();
-          orientHand(B, 'Right', rAimDir, wId === 'pistol' ? up : fwd);
+          _freeL.copy(_hips).addScaledVector(left, 0.31).addScaledVector(up, -0.08 + breath).addScaledVector(fwd, 0.08 - walkSw);
+          _freeR.copy(_hips).addScaledVector(right, 0.30).addScaledVector(up, (wId === 'pistol' ? -0.02 : -0.07) + breath - landDip).addScaledVector(fwd, (wId === 'pistol' ? 0.17 : 0.11) + walkSw);
+          ik2(B.LeftArm, B.LeftForeArm, B.LeftHand, _freeL, tmp2.copy(_hips).addScaledVector(left, 0.65).addScaledVector(up, -0.15).addScaledVector(fwd, -0.35));
+          ik2(B.RightArm, B.RightForeArm, B.RightHand, _freeR, tmp.copy(_hips).addScaledVector(right, 0.65).addScaledVector(up, -0.18).addScaledVector(fwd, -0.35));
+          _dirL.copy(up).multiplyScalar(-0.92).addScaledVector(fwd, 0.32 - walkSw * 0.8);
+          orientHand(B, 'Left', _dirL, fwd);
+          if (wId === 'pistol') _dirR.copy(fwd).multiplyScalar(0.85).addScaledVector(up, -0.52).normalize();
+          else _dirR.copy(up).multiplyScalar(-0.78).addScaledVector(fwd, 0.62 + walkSw).normalize();
+          orientHand(B, 'Right', _dirR, wId === 'pistol' ? up : fwd);
           curlHand(C, 'Right', 0.90); curlHand(C, 'Left', 0.34);
 
-          // Physically lock `gun` right into the live animated RightHand palm so it NEVER detaches or floats!
-          m.updateMatrixWorld(true);
+          B.RightHand.updateMatrixWorld(true);
           B.RightHand.getWorldPosition(_handPosW);
           B.RightHand.getWorldQuaternion(_handQuatW);
-          // Offset slightly forward along palm so grip sits dead-center inside closed fingers
-          _handPosW.addScaledVector(rAimDir, wId === 'pistol' ? 0.085 : 0.055);
+          _handPosW.addScaledVector(_dirR, wId === 'pistol' ? 0.085 : 0.055);
           pl.upper.updateMatrixWorld(true);
           _plInvM.copy(pl.upper.matrixWorld).invert();
           gun.position.copy(_handPosW).applyMatrix4(_plInvM);
-          // Align gun forward along rAimDir with natural wrist sway
-          const targetPt = _handPosW.clone().addScaledVector(rAimDir, 1.0);
+          _tPt.copy(_handPosW).addScaledVector(_dirR, 1.0);
           gun.updateMatrixWorld(true);
-          gun.lookAt(targetPt);
+          gun.lookAt(_tPt);
           gun.rotateZ(rollSway * 0.5);
         } else {
-          // 2-HANDED DYNAMIC WEAPON MOTION: rides live chest bob + stride sway + sprint low-cradle + turn inertia lag!
           if (S.aim < 0.22) {
             if (wId === 'rpg') {
               gun.position.set(-0.26 + bobX * 0.7, 0.43 + chestBobY + breath - bobY * 0.6 - landDip, 0.06);
@@ -837,7 +889,6 @@
               gun.position.set(-0.18 + bobX * 0.8, 0.06 + chestBobY + breath - bobY * 0.7 - landDip, 0.25);
               gun.rotation.set(0.14 + swayPitch, 0.16 + swayYaw, rollSway * 0.5);
             } else {
-              // Rifles / SMG / Shotgun / Sniper: dynamic low-ready + authentic GTA sprint cross-chest cradle!
               gun.position.set(
                 gun.position.x + bobX + sprintK * 0.05,
                 gun.position.y + chestBobY + breath - bobY - landDip - sprintK * 0.04,
@@ -848,57 +899,74 @@
               gun.rotation.z += rollSway + sprintK * 0.16;
             }
           } else {
-            // Aiming / combat ready: crisp subtle breathing + recoil + micro movement sway
             gun.position.y += breath * 0.6 + chestBobY * 0.45 - landDip * 0.5;
             gun.position.x += bobX * 0.35;
           }
 
-          pl.updateMatrixWorld(true); gun.updateMatrixWorld(true);
-          const rT = gripR.getWorldPosition(new V3()), lT = (S.rel > 0 && typeof magGripSocket !== 'undefined' ? magGripSocket : gripL).getWorldPosition(new V3());
-          // Right elbow pole OUTWARD-RIGHT (+right), Left elbow pole OUTWARD-LEFT (+left)
-          ik2(B.RightArm, B.RightForeArm, B.RightHand, rT, tmp.copy(hips).addScaledVector(right, 0.65).addScaledVector(up, -0.35).addScaledVector(fwd, -0.35));
-          ik2(B.LeftArm, B.LeftForeArm, B.LeftHand, lT, tmp2.copy(hips).addScaledVector(left, 0.65).addScaledVector(up, -0.35).addScaledVector(fwd, -0.35));
-          const gf = new V3(0, 0, 1).transformDirection(gun.matrixWorld);
-          orientHand(B, 'Right', gf.clone().addScaledVector(up, -0.18), up);
-          orientHand(B, 'Left', gf.clone().addScaledVector(right, 0.35).addScaledVector(up, -0.10), up.clone().addScaledVector(left, 0.35));
+          pl.upper.updateMatrixWorld(true);
+          gripR.getWorldPosition(_rT);
+          (S.rel > 0 && typeof magGripSocket !== 'undefined' ? magGripSocket : gripL).getWorldPosition(_lT);
+          ik2(B.RightArm, B.RightForeArm, B.RightHand, _rT, tmp.copy(_hips).addScaledVector(right, 0.65).addScaledVector(up, -0.35).addScaledVector(fwd, -0.35));
+          ik2(B.LeftArm, B.LeftForeArm, B.LeftHand, _lT, tmp2.copy(_hips).addScaledVector(left, 0.65).addScaledVector(up, -0.35).addScaledVector(fwd, -0.35));
+          _gf.set(0, 0, 1).transformDirection(gun.matrixWorld);
+          _gfR.copy(_gf).addScaledVector(up, -0.18);
+          _gfL.copy(_gf).addScaledVector(right, 0.35).addScaledVector(up, -0.10);
+          _upL.copy(up).addScaledVector(left, 0.35);
+          orientHand(B, 'Right', _gfR, up);
+          orientHand(B, 'Left', _gfL, _upL);
           curlHand(C, 'Right', 0.88); curlHand(C, 'Left', 0.84);
         }
       } else {
-        // Unarmed / dancing: keep arms natural (never behind back)
         if (!CH.dance && B.Hips && B.LeftArm && B.RightArm) {
-          const hips = B.Hips.getWorldPosition(new V3());
+          B.Hips.getWorldPosition(_hips);
           const walkSw = Math.sin(S.ph || 0) * Math.min(1, v / 2.2) * 0.16;
-          ik2(B.LeftArm, B.LeftForeArm, B.LeftHand, hips.clone().addScaledVector(left, 0.31).addScaledVector(up, -0.08 + breath).addScaledVector(fwd, 0.08 - walkSw), tmp2.copy(hips).addScaledVector(left, 0.65).addScaledVector(up, -0.15).addScaledVector(fwd, -0.35));
-          ik2(B.RightArm, B.RightForeArm, B.RightHand, hips.clone().addScaledVector(right, 0.31).addScaledVector(up, -0.08 + breath).addScaledVector(fwd, 0.08 + walkSw), tmp.copy(hips).addScaledVector(right, 0.65).addScaledVector(up, -0.15).addScaledVector(fwd, -0.35));
-          orientHand(B, 'Left', up.clone().multiplyScalar(-0.92).addScaledVector(fwd, 0.32 - walkSw * 0.8), fwd);
-          orientHand(B, 'Right', up.clone().multiplyScalar(-0.92).addScaledVector(fwd, 0.32 + walkSw * 0.8), fwd);
+          _freeL.copy(_hips).addScaledVector(left, 0.31).addScaledVector(up, -0.08 + breath).addScaledVector(fwd, 0.08 - walkSw);
+          _freeR.copy(_hips).addScaledVector(right, 0.31).addScaledVector(up, -0.08 + breath).addScaledVector(fwd, 0.08 + walkSw);
+          ik2(B.LeftArm, B.LeftForeArm, B.LeftHand, _freeL, tmp2.copy(_hips).addScaledVector(left, 0.65).addScaledVector(up, -0.15).addScaledVector(fwd, -0.35));
+          ik2(B.RightArm, B.RightForeArm, B.RightHand, _freeR, tmp.copy(_hips).addScaledVector(right, 0.65).addScaledVector(up, -0.15).addScaledVector(fwd, -0.35));
+          _dirL.copy(up).multiplyScalar(-0.92).addScaledVector(fwd, 0.32 - walkSw * 0.8);
+          _dirR.copy(up).multiplyScalar(-0.92).addScaledVector(fwd, 0.32 + walkSw * 0.8);
+          orientHand(B, 'Left', _dirL, fwd);
+          orientHand(B, 'Right', _dirR, fwd);
         }
         curlHand(C, 'Left', 0.34); curlHand(C, 'Right', 0.34);
       }
-      // head looks where the camera looks (within limits)
       if (B.Head) { let e = (S.yaw + Math.PI) - pl.rotation.y; e = Math.atan2(Math.sin(e), Math.cos(e)); rotW(B.Head, up, clampN(e, -0.9, 0.9) * 0.5); }
     } else {
-      // ---- seated: legs forward, hands on the wheel ----
-      weights(C, dt, { idle: 1 }); C.mixer.update(dt);
-      m.updateMatrixWorld(true);
-      const car = S.inCar; car.g.updateMatrixWorld(true);
-      const cf = new V3(0, 0, 1).transformDirection(car.g.matrixWorld), cr = new V3(-cf.z, 0, cf.x);
-      const hipsW = B.Hips.getWorldPosition(new V3());
-      // lower the body so the hips sit on the seat socket
-      const sock = car.seatSocket.getWorldPosition(new V3());
-      m.position.y += (sock.y + 0.08 - hipsW.y) / (pl.matrixWorld.getMaxScaleOnAxis() || 1);
-      m.position.z = -0.12; m.updateMatrixWorld(true);
-      const thigh = cf.clone().multiplyScalar(0.95).addScaledVector(up, 0.12), shin = cf.clone().multiplyScalar(0.55).addScaledVector(up, -0.85);
-      for (const s of ['Left', 'Right']) {
-        aimBone(B[s + 'UpLeg'], B[s + 'Leg'], thigh.clone().addScaledVector(cr, s === 'Left' ? 0.08 : -0.08));
-        aimBone(B[s + 'Leg'], B[s + 'Foot'], shin);
-      }
-      rotW(B.Spine, new V3().crossVectors(up, cf).normalize(), -0.18);
-      const wl = car.wheelL.getWorldPosition(new V3()), wr = car.wheelR.getWorldPosition(new V3());
-      const hips = B.Hips.getWorldPosition(new V3());
-      // cr is anatomical RIGHT, -cr is anatomical LEFT
-      ik2(B.LeftArm, B.LeftForeArm, B.LeftHand, wl, tmp.copy(hips).addScaledVector(cr, -0.65).addScaledVector(up, -0.45).addScaledVector(cf, -0.25));
-      ik2(B.RightArm, B.RightForeArm, B.RightHand, wr, tmp2.copy(hips).addScaledVector(cr, 0.65).addScaledVector(up, -0.45).addScaledVector(cf, -0.25));
+      // ---- seated: legs forward, hands on the wheel (zero allocations, minimal matrix updates!) ----
+      weights(C, dt, _wIdleOnly); C.mixer.update(dt);
+      const car = S.inCar;
+      // Update only car root + seat/wheel sockets + player root instead of full 200-node car+skeleton tree!
+      updateOne(car.g);
+      if (car._ph && car._ph.body) updateOne(car._ph.body);
+      updateOne(car.seatSocket);
+      updateOne(car.steerPivot); updateOne(car.wheelL); updateOne(car.wheelR);
+      updateOne(pl); updateOne(m); updateOne(B.Hips);
+      _cf.set(0, 0, 1).transformDirection(car.g.matrixWorld);
+      _cr.set(-_cf.z, 0, _cf.x);
+      _hips.setFromMatrixPosition(B.Hips.matrixWorld);
+      _sock.setFromMatrixPosition(car.seatSocket.matrixWorld);
+      m.position.y += (_sock.y + 0.08 - _hips.y) / (pl.matrixWorld.getMaxScaleOnAxis() || 1);
+      m.position.z = -0.12;
+      updateOne(m); updateOne(B.Hips);
+      updateOne(B.LeftUpLeg); updateOne(B.LeftLeg); updateOne(B.LeftFoot);
+      updateOne(B.RightUpLeg); updateOne(B.RightLeg); updateOne(B.RightFoot);
+      updateOne(B.Spine); updateOne(B.Spine1); updateOne(B.Spine2); updateOne(B.Head);
+      _thigh.copy(_cf).multiplyScalar(0.95).addScaledVector(up, 0.12);
+      _shin.copy(_cf).multiplyScalar(0.55).addScaledVector(up, -0.85);
+      _thighS.copy(_thigh).addScaledVector(_cr, 0.08);
+      aimBone(B.LeftUpLeg, B.LeftLeg, _thighS); aimBone(B.LeftLeg, B.LeftFoot, _shin);
+      _thighS.copy(_thigh).addScaledVector(_cr, -0.08);
+      aimBone(B.RightUpLeg, B.RightLeg, _thighS); aimBone(B.RightLeg, B.RightFoot, _shin);
+      _spAxis.crossVectors(up, _cf).normalize();
+      rotW(B.Spine, _spAxis, -0.18);
+      updateOne(B.Spine1); updateOne(B.Spine2);
+      updateOne(B.LeftShoulder); updateOne(B.LeftArm); updateOne(B.LeftForeArm); updateOne(B.LeftHand);
+      updateOne(B.RightShoulder); updateOne(B.RightArm); updateOne(B.RightForeArm); updateOne(B.RightHand);
+      _wl.setFromMatrixPosition(car.wheelL.matrixWorld); _wr.setFromMatrixPosition(car.wheelR.matrixWorld);
+      _hips.setFromMatrixPosition(B.Hips.matrixWorld);
+      ik2(B.LeftArm, B.LeftForeArm, B.LeftHand, _wl, tmp.copy(_hips).addScaledVector(_cr, -0.65).addScaledVector(up, -0.45).addScaledVector(_cf, -0.25));
+      ik2(B.RightArm, B.RightForeArm, B.RightHand, _wr, tmp2.copy(_hips).addScaledVector(_cr, 0.65).addScaledVector(up, -0.45).addScaledVector(_cf, -0.25));
       curlHand(C, 'Left', 0.82); curlHand(C, 'Right', 0.82);
       if (B.Head) { let e = (S.yaw + Math.PI) - car.g.rotation.y; e = Math.atan2(Math.sin(e), Math.cos(e)); rotW(B.Head, up, clampN(e, -0.8, 0.8) * 0.4 + (car.steerAng || 0) * 0.5); }
     }

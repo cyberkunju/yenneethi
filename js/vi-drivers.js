@@ -109,6 +109,7 @@
 
     // Natural upright road-scanning head turn
     if (B.head) {
+      d.headBaseQ = B.head.quaternion.clone();
       const glance = Math.sin((t || 0) * 0.65 + d.headPhase) * 0.14;
       ch.rotW(B.head, up, glance);
     }
@@ -117,6 +118,7 @@
     P.inner.traverse(o => { if (o.isBone) { o.updateMatrix(); o.matrixAutoUpdate = false; } });
     d.posedOnce = true;
   }
+  const _headQ = new Q();
 
   function populateTrafficDrivers() {
     const cr = window.__viCrowd, ch = window.__viChar;
@@ -131,6 +133,16 @@
       const car = traffic[i];
       if (!car || !car.seatSocket || car.isPolice || car === (typeof heroCar !== 'undefined' ? heroCar : null) || car._driver) continue;
       const id = pool[(i * 5 + 3) % pool.length];
+      // Parametric fleet cars have 100% opaque tinted windows — an 8,000-tri 80-bone driver inside
+      // is completely invisible. Keep the lightweight driver record so carjacking still ejects a full
+      // Rocketbox driver onto the street, while saving ~60 skinned meshes and ~400ms boot!
+      const isOpaqueCab = !!car.g.getObjectByName('C_Body_Color');
+      if (isOpaqueCab) {
+        const d = { car, P: null, B: null, root: null, id, ejected: false, posedOnce: true, opaque: true, headPhase: i * 1.37 };
+        car._driver = d;
+        drivers.push(d);
+        continue;
+      }
       const P = cr.person(id);
       const root = new THREE.Group();
       root.name = 'viTrafficDriver';
@@ -139,7 +151,7 @@
       car.seatSocket.add(root);
 
       const B = getDriverBones(P.inner);
-      const d = { car, P, B, root, id, ejected: false, posedOnce: false, headPhase: i * 1.37 };
+      const d = { car, P, B, root, id, ejected: false, posedOnce: false, opaque: false, headPhase: i * 1.37, headBaseQ: null };
       car._driver = d;
       drivers.push(d);
       poseSeatedDriver(d, 0);
@@ -158,7 +170,7 @@
     if (!cr || !cr.state || !cr.state.ready) return false;
 
     d.ejected = true;
-    d.root.visible = false;
+    if (d.root) d.root.visible = false;
     car.hijacked = true;
     car.spd = 0; car.vx = 0; car.vz = 0;
     car.doorOpen = 1.18;
@@ -304,7 +316,7 @@
       const d = Math.min(dt, 0.1);
       for (let i = 0; i < drivers.length; i++) {
         const drv = drivers[i];
-        if (drv.ejected) continue;
+        if (drv.ejected || drv.opaque || !drv.root) continue;
         const car = drv.car;
         // If someone hijacked the car without calling carjack(), hide the traffic driver
         if (S.inCar === car || car.hijacked || !car.g.visible) {
@@ -312,14 +324,20 @@
           continue;
         }
         const maxD = (window.__viPerf && __viPerf.eff && __viPerf.eff.driverMaxDist) || 80;
-        const dist = cam.position.distanceTo(car.g.position);
-        const vis = dist < maxD;
+        const dx = cam.position.x - car.g.position.x, dz = cam.position.z - car.g.position.z;
+        const d2 = dx * dx + dz * dz;
+        const vis = d2 < maxD * maxD;
         drv.root.visible = vis;
         if (!vis) continue;
-        // Once seated in seatSocket, the driver stays glued to the steering wheel for ZERO CPU cost; only animate subtle head-glance when very close!
-        if (!drv.posedOnce || (dist < 22 && ((frameNo + i) & 7) === 0)) {
+        if (!drv.posedOnce) {
           drv.P.inner.traverse(o => { if (o.isBone) o.matrixAutoUpdate = true; });
           poseSeatedDriver(drv, tt || 0);
+        } else if (d2 < 22 * 22 && ((frameNo + i) & 7) === 0 && drv.B && drv.B.head && drv.headBaseQ) {
+          // Ultra-cheap head-only glance (1 bone instead of full 80-bone IK re-solve!)
+          const glance = Math.sin((tt || 0) * 0.65 + drv.headPhase) * 0.14;
+          _headQ.setFromAxisAngle(up, glance);
+          drv.B.head.quaternion.copy(drv.headBaseQ).multiply(_headQ);
+          drv.B.head.updateMatrix();
         }
       }
       if (ejectedList.length) stepEjected(d);

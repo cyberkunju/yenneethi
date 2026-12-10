@@ -24,7 +24,7 @@
   const BASE = 'assets/models/crowd/';
   const ST = { ready: false, peds: [], crowd: [], templates: {}, clips: {}, speeds: {}, visible: 0, animated: 0 };
 
-  const ld = new THREE.GLTFLoader(); { const dl = new THREE.DRACOLoader(); dl.setDecoderPath('assets/vendor/three/draco/'); ld.setDRACOLoader(dl); }
+  const ld = new THREE.GLTFLoader(); { const dl = window.__viDracoShared(); ld.setDRACOLoader(dl); }
   const load = u => new Promise((res, rej) => ld.load(u, res, undefined, rej));
 
   /* ---------- skinned clone (r128 has no SkeletonUtils) ---------- */
@@ -172,41 +172,86 @@
     }
   }
   // Fix Rocketbox walk/run A-pose arm abduction (brings arms close to hips with natural bent elbows!)
-  const _armP = new V3(), _elP = new V3(), _haP = new V3(), _armDir = new V3(), _wantArm = new V3(), _rootQ = new Q();
+  // Zero-alloc, chain-only matrix update (updates only the ~8 torso/arm bones instead of all 80 bones + 30 fingers = 20x faster!)
+  const _armP = new V3(), _elP = new V3(), _haP = new V3(), _armDir = new V3(), _wantArm = new V3(), _rootQ = new Q(), _invRootQ = new Q();
+  function buildBoneChain(root, leaf) {
+    const chain = [];
+    for (let b = leaf; b && b !== root; b = b.parent) chain.push(b);
+    chain.reverse();
+    return chain;
+  }
+  function updateBoneChain(root, chain) {
+    for (let i = 0; i < chain.length; i++) {
+      const b = chain[i];
+      b.updateMatrix();
+      if (b.parent) b.matrixWorld.multiplyMatrices(b.parent.matrixWorld, b.matrix);
+      else b.matrixWorld.copy(b.matrix);
+    }
+  }
+  function aimLocalFast(bone, child, dirG, gq) {
+    _armP.setFromMatrixPosition(bone.matrixWorld);
+    _elP.setFromMatrixPosition(child.matrixWorld);
+    _dir.copy(dirG).applyQuaternion(gq).normalize();
+    _q.setFromUnitVectors(_elP.sub(_armP).normalize(), _dir);
+    bone.getWorldQuaternion(_w); _w.premultiply(_q);
+    bone.parent.getWorldQuaternion(_pq); bone.quaternion.copy(_pq.invert().multiply(_w));
+    bone.updateMatrix();
+    bone.matrixWorld.multiplyMatrices(bone.parent.matrixWorld, bone.matrix);
+    child.updateMatrix();
+    child.matrixWorld.multiplyMatrices(bone.matrixWorld, child.matrix);
+  }
+  function relaxOneArm(ua, fa, ha, sgn, pullIn, elbowBend) {
+    if (!ua || !fa || !ha) return;
+    _armP.setFromMatrixPosition(ua.matrixWorld);
+    _elP.setFromMatrixPosition(fa.matrixWorld);
+    _armDir.copy(_elP).sub(_armP).applyQuaternion(_invRootQ).normalize();
+    _wantArm.set(_armDir.x * (1 - pullIn), Math.min(-0.82, _armDir.y - 0.16), _armDir.z + (elbowBend > 0.5 ? 0.12 : 0.05)).normalize();
+    aimLocalFast(ua, fa, _wantArm, _rootQ);
+    ha.updateMatrix();
+    ha.matrixWorld.multiplyMatrices(fa.matrixWorld, ha.matrix);
+    _elP.setFromMatrixPosition(fa.matrixWorld);
+    _haP.setFromMatrixPosition(ha.matrixWorld);
+    _armDir.copy(_haP).sub(_elP).applyQuaternion(_invRootQ).normalize();
+    _wantArm.set(_armDir.x * 0.55 - sgn * 0.06, _armDir.y * (elbowBend > 0.5 ? 0.55 : 0.92), _armDir.z + elbowBend).normalize();
+    aimLocalFast(fa, ha, _wantArm, _rootQ);
+  }
   function relaxArms(P, root, running) {
     const ab = P.armBones; if (!ab || !ab.la || !ab.ra) return;
-    root.updateMatrixWorld(true);
+    // Update root + only the two shoulder-to-hand bone chains (zero 80-bone recursion, zero GC!)
+    root.updateMatrix();
+    if (root.parent) root.matrixWorld.multiplyMatrices(root.parent.matrixWorld, root.matrix);
+    else root.matrixWorld.copy(root.matrix);
+    if (ab.lChain) updateBoneChain(root, ab.lChain);
+    if (ab.rChain) updateBoneChain(root, ab.rChain);
     root.getWorldQuaternion(_rootQ);
-    const invQ = _rootQ.clone().invert();
-    const pullIn = running ? 0.48 : 0.62; // pull abducted A-pose shoulders cleanly down beside ribs
-    const elbowBend = running ? 0.72 : 0.24; // natural soft elbow bend while walking, athletic bend while running
-    for (const [ua, fa, ha, sgn] of [[ab.la, ab.lf, ab.lh, 1], [ab.ra, ab.rf, ab.rh, -1]]) {
-      if (!ua || !fa || !ha) continue;
-      ua.getWorldPosition(_armP); fa.getWorldPosition(_elP);
-      _armDir.copy(_elP).sub(_armP).applyQuaternion(invQ).normalize();
-      // Blend lateral X component inward so upper arms hang naturally close to body instead of 40° A-pose
-      _wantArm.set(_armDir.x * (1 - pullIn), Math.min(-0.82, _armDir.y - 0.16), _armDir.z + (running ? 0.12 : 0.05)).normalize();
-      aimLocal(ua, fa, _wantArm, _rootQ);
-      // Natural forward elbow bend (keeps forearms relaxed & never rigid sticks)
-      fa.getWorldPosition(_elP); ha.getWorldPosition(_haP);
-      _armDir.copy(_haP).sub(_elP).applyQuaternion(invQ).normalize();
-      _wantArm.set(_armDir.x * 0.55 - sgn * 0.06, _armDir.y * (running ? 0.55 : 0.92), _armDir.z + elbowBend).normalize();
-      aimLocal(fa, ha, _wantArm, _rootQ);
-    }
+    _invRootQ.copy(_rootQ).invert();
+    const pullIn = running ? 0.48 : 0.62;
+    const elbowBend = running ? 0.72 : 0.24;
+    relaxOneArm(ab.la, ab.lf, ab.lh, 1, pullIn, elbowBend);
+    relaxOneArm(ab.ra, ab.rf, ab.rh, -1, pullIn, elbowBend);
   }
   function person(id) {
     const tpl = ST.templates[id], inner = cloneSkinned(tpl);
-    inner.traverse(o => { if (o.isMesh) o.raycast = noRay; });
+    // CRITICAL PERF: Hide skeleton root bone(s) from Three.js projectObject() traversal!
+    // Object3D.updateMatrixWorld() & Skeleton.update() ignore bone.visible, so skinning is 100%
+    // unaffected, while projectObject() skips traversing all 80 child bones per ped (-69% At CPU!).
+    inner.traverse(o => {
+      if (o.isMesh) o.raycast = noRay;
+      if (o.isBone && (!o.parent || !o.parent.isBone)) o.visible = false;
+    });
     const holder = new THREE.Group(); holder.add(inner); holder.name = 'viPerson';
     const mixer = new THREE.AnimationMixer(inner), acts = {};
     const fingers = collectFingers(inner);
+    const la = inner.getObjectByName('Bip01_L_UpperArm'), lf = inner.getObjectByName('Bip01_L_Forearm'), lh = inner.getObjectByName('Bip01_L_Hand');
+    const ra = inner.getObjectByName('Bip01_R_UpperArm'), rf = inner.getObjectByName('Bip01_R_Forearm'), rh = inner.getObjectByName('Bip01_R_Hand');
     const armBones = {
-      la: inner.getObjectByName('Bip01_L_UpperArm'), lf: inner.getObjectByName('Bip01_L_Forearm'), lh: inner.getObjectByName('Bip01_L_Hand'),
-      ra: inner.getObjectByName('Bip01_R_UpperArm'), rf: inner.getObjectByName('Bip01_R_Forearm'), rh: inner.getObjectByName('Bip01_R_Hand')
+      la, lf, lh, ra, rf, rh,
+      lChain: lh ? buildBoneChain(holder, lh) : null,
+      rChain: rh ? buildBoneChain(holder, rh) : null
     };
     const baseY = _soleY[id] || 0;
     inner.position.y = baseY;
-    const P = { id, g: id[0], holder, inner, baseY, mixer, acts, fingers, armBones, cur: null, acc: 0, frame: (Math.random() * 3) | 0, deadT: -1, limp: null, ragBones: null };
+    const P = { id, g: id[0], holder, inner, baseY, mixer, acts, fingers, fingersFrozen: false, lastDist: 0, armBones, cur: null, acc: 0, frame: (Math.random() * 4) | 0, deadT: -1, limp: null, ragBones: null };
     return P;
   }
   function act(P, name) {
@@ -341,22 +386,35 @@
   function setPedCull(tier) {
     pedCull = tier === 'discrete' ? 120 : tier === 'integrated' ? 85 : 70;
   }
+  function setFingersFrozen(P, frozen) {
+    if (P.fingersFrozen === frozen || !P.fingers || !P.fingers.length) return;
+    P.fingersFrozen = frozen;
+    for (let i = 0; i < P.fingers.length; i++) {
+      const b = P.fingers[i].b;
+      if (frozen) { b.updateMatrix(); b.matrixAutoUpdate = false; }
+      else b.matrixAutoUpdate = true;
+    }
+  }
   function shouldAnimate(P, root, dt) {
     if (!P.holder.visible) return 0;
-    /* Pedestrian roots are direct children of the scene, so their local position IS their
-       world position. getWorldPosition() calls updateWorldMatrix(true, false), which walks
-       the parent chain — doing that for all 644 pedestrians every frame was pure overhead. */
     sph.center.copy(root.position); sph.center.y += 0.9;
-    const d = sph.center.distanceTo(cam.position);
-    if (d > pedCull) { if (root.visible) root.visible = false; return 0; }
+    const dx = sph.center.x - cam.position.x, dy = sph.center.y - cam.position.y, dz = sph.center.z - cam.position.z;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    // Frustum + distance cull MUST hide root.visible — previously setting root.visible=true BEFORE
+    // checking frus.intersectsSphere overrode vi-perf's frustum culling and rendered ~15 behind-camera peds!
+    if (d2 > pedCull * pedCull || !frus.intersectsSphere(sph)) {
+      if (root.visible) root.visible = false;
+      return 0;
+    }
     if (!root.visible) root.visible = true;
-    if (!frus.intersectsSphere(sph)) return 0;
+    const d = Math.sqrt(d2);
+    P.lastDist = d;
+    setFingersFrozen(P, d > 15);
     ST.visible++;
     P.acc += dt;
-    // Full 60 Hz smooth leg stride for all pedestrians within 28 m so legs NEVER stutter or skate!
-    const every = d > 68 ? 4 : d > 38 ? 2 : 1;
+    const every = d > 52 ? 4 : d > 26 ? 2 : 1;
     if ((frameNo + P.frame) % every) return 0;
-    if (ST.animated >= animBudget && d > 22) return 0;
+    if (ST.animated >= animBudget && d > 20) return 0;
     const t = P.acc; P.acc = 0; ST.animated++;
     return t;
   }
@@ -439,13 +497,23 @@
       if (P.deadT < 0) {
         if (limpBudget <= 0) return; // stagger mass ragdoll setups across frames (zero freeze on crowd ram!)
         limpBudget--; P.deadT = 0; freeze(P); startLimp(P, g);
+        if (n._inst && ST.instanced) { setCpuPartsVisible(n, true); zeroInstanced(n); } // Round-4: CPU path owns the corpse (street twin of stage hook)
       }
       P.deadT += dt;
       if (g.visible) stepLimp(P, n, dt);
       return;
     }
-    if (P.deadT >= 0) { P.deadT = -1; P.limp = null; P.inner.position.y = P.baseY; play(P, 'walk_neutral_01', 0, Math.random()); P.mixer.update(0.016); relaxArms(P, g, false); curlFingers(P, 0.48); }
-    const t = shouldAnimate(P, g, dt); if (!t) return;
+    if (P.deadT >= 0) { P.deadT = -1; P.limp = null; P.inner.position.y = P.baseY; play(P, 'walk_neutral_01', 0, Math.random()); P._animT = 1; P.mixer.update(0.016); relaxArms(P, g, false); curlFingers(P, 0.48); }
+    const t = shouldAnimate(P, g, dt); P._animT = t;
+    if (n._inst && ST.instanced) {
+      const _pmul = n.panic > 0 ? 2.4 : 1, _v = Math.abs(n.s) * _pmul * (n.flinch > 0 ? 0.25 : 1);
+      const _idle = (n.idle || 0) > 0 && !(n.panic > 0);
+      const _run = !_idle && _v > 2.6;
+      const _name = _idle ? IDLE_CLIPS[(n.idleKind || 0) % IDLE_CLIPS.length] : (_run ? 'run_neutral' : 'walk_neutral_01');
+      const _rate = _idle ? 1 : Math.min(2.2, Math.max(0.45, _v / (ST.speeds[P.g + (_run ? 'run' : 'walk')] || (_run ? 3.6 : 1.35))));
+      if (driveInstanced(n, _name, t, _rate)) return; // Round-4 A3.1 street extension (false -> CPU below)
+    }
+    if (!t) return;
     const pmul = n.panic > 0 ? 2.4 : 1, v = Math.abs(n.s) * pmul * (n.flinch > 0 ? 0.25 : 1);
     /* Idle scenarios. game.html stops advancing the pedestrian along its ring for a few
        seconds and sets n.idleKind; here that turns into one of the four idle clips the
@@ -464,8 +532,8 @@
       }
     }
     P.mixer.update(t);
-    relaxArms(P, g, run);
-    curlFingers(P, run ? 0.78 : 0.48);
+    if (P.lastDist < 28) relaxArms(P, g, run);
+    if (P.lastDist < 15) curlFingers(P, run ? 0.78 : 0.48);
   }
 
   /* ---------- stage crowd ---------- */
@@ -507,18 +575,215 @@
     });
   }
   const _v = new V3();
+  /* ============ Round-3 A3.1: instanced stage crowd (baked bone textures) ============
+   * The stage crowd (~108 skinned dancers) cost ~330 draw calls + 330 skeleton
+   * flattens/bone-texture uploads + per-ped mixers every frame — at 4x throttle
+   * that is ~58ms of the ~84ms stage frame (ablation oracle, Round 3). Replacement:
+   * for each avatar bake every needed clip's boneMatrices at 30fps into one float
+   * DataTexture; render each body part as ONE InstancedMesh (11 draws total for the
+   * stage set) whose vertex shader fetches baked bones with texelFetch — the same
+   * LBS math three.js itself uses for bone textures. Per frame CPU per ped collapses
+   * to: root compose (already computed by gameplay) + 1 phase float.
+   * Bounds (sign-off list): phase quantised to the 1/30s bake grid (<=1/60s pose
+   * shift); clip switches hard-cut instead of 0.3s crossfade (rare: panic/return only);
+   * runtime finger curl not reproduced (fingers frozen >15m already; baked mocap
+   * fingers). Death/limp/revive stay on the CPU skinned path. Any failure -> CPU path. */
+  const _instM1 = new THREE.Matrix4(), _instM2 = new THREE.Matrix4(), _instZero = new THREE.Matrix4().makeScale(0, 0, 0);
+  const _f32 = new Float32Array(1), _u32 = new Uint32Array(_f32.buffer);
+  function _toHalf(v) { // float32 -> float16 bits (round-to-nearest-even, standard bit algorithm)
+    _f32[0] = v;
+    const x = _u32[0];
+    const sign = (x >> 16) & 0x8000;
+    let e = ((x >> 23) & 0xff) - 112;
+    let m = x & 0x7fffff;
+    if (e >= 31) return sign | 0x7c00;
+    if (e <= 0) {
+      if (e < -10) return sign;
+      m |= 0x800000;
+      const shift = 14 - e;
+      let h = m >> shift;
+      const rem = m & ((1 << shift) - 1);
+      const halfway = 1 << (shift - 1);
+      if (rem > halfway || (rem === halfway && (h & 1))) h++;
+      return sign | h;
+    }
+    let h = sign | (e << 10) | (m >> 13);
+    const rem = m & 0x1fff;
+    if (rem > 0x1000 || (rem === 0x1000 && (h & 1))) h++;
+    return h;
+  }
+  const INST_CLIPS = ['run_neutral', 'walk_neutral_01', 'idle_look_around_01', 'cell_phone_textmessage', 'gestic_talk_neutral_01', 'idle_neutral_01'];
+  function patchInstancedSkin(mat, bakeTex, bindMat) {
+    const orig = mat.onBeforeCompile;
+    const bindInv = bindMat.clone().invert();
+    mat.onBeforeCompile = (shader) => {
+      if (orig) orig(shader);
+      shader.uniforms.uBoneTex = { value: bakeTex };
+      shader.uniforms.uBindMat = { value: bindMat };
+      shader.uniforms.uBindInv = { value: bindInv };
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>
+          attribute vec4 skinIndex; attribute vec4 skinWeight;
+          attribute float aPhase; attribute float aClipBase; attribute float aClipFrames;
+          uniform sampler2D uBoneTex; uniform mat4 uBindMat; uniform mat4 uBindInv;
+          mat4 getBakedBone(int row, float boneF){
+            int b = int(boneF + 0.5);
+            return mat4(
+              texelFetch(uBoneTex, ivec2(b*4+0, row), 0), texelFetch(uBoneTex, ivec2(b*4+1, row), 0),
+              texelFetch(uBoneTex, ivec2(b*4+2, row), 0), texelFetch(uBoneTex, ivec2(b*4+3, row), 0));
+          }
+          int bakedRow(){ return int(aClipBase + mod(floor(aPhase * 30.0 + 0.5), aClipFrames) + 0.5); }`)
+        .replace('#include <skinning_vertex>', `
+          { int row = bakedRow();
+            vec4 skinVertex = uBindMat * vec4( transformed, 1.0 );
+            vec4 skinned = vec4( 0.0 );
+            skinned += getBakedBone(row, skinIndex.x) * skinVertex * skinWeight.x;
+            skinned += getBakedBone(row, skinIndex.y) * skinVertex * skinWeight.y;
+            skinned += getBakedBone(row, skinIndex.z) * skinVertex * skinWeight.z;
+            skinned += getBakedBone(row, skinIndex.w) * skinVertex * skinWeight.w;
+            transformed = ( uBindInv * skinned ).xyz; }`)
+        .replace('#include <skinnormal_vertex>', `
+          { int row = bakedRow();
+            mat4 skinMatrix = mat4( 0.0 );
+            skinMatrix += skinWeight.x * getBakedBone(row, skinIndex.x);
+            skinMatrix += skinWeight.y * getBakedBone(row, skinIndex.y);
+            skinMatrix += skinWeight.z * getBakedBone(row, skinIndex.z);
+            skinMatrix += skinWeight.w * getBakedBone(row, skinIndex.w);
+            skinMatrix = uBindInv * skinMatrix * uBindMat;
+            objectNormal = vec4( skinMatrix * vec4( objectNormal, 0.0 ) ).xyz;
+            #ifdef USE_TANGENT
+              objectTangent = vec4( skinMatrix * vec4( objectTangent, 0.0 ) ).xyz;
+            #endif
+          }`);
+    };
+    mat.customProgramCacheKey = () => 'viInstCrowdA31';
+    mat.needsUpdate = true;
+  }
+  function initInstancedCrowd() {
+    const FPS = 30;
+    const byAvatar = {};
+    for (const n of ST.crowd.concat(ST.peds)) { if (n.viP) (byAvatar[n.viP.id] = byAvatar[n.viP.id] || []).push(n); } // Round-4: stage crowd + street peds share the bake
+    const avatars = Object.keys(byAvatar);
+    if (!avatars.length) return null;
+    const group = new THREE.Group(); group.name = 'viInstCrowd';
+    const A = {};
+    for (const id of avatars) {
+      const tpl = ST.templates[id]; if (!tpl) continue;
+      let bones = 0;
+      tpl.traverse(o => { if (o.isSkinnedMesh && o.skeleton) bones = Math.max(bones, o.skeleton.bones.length); });
+      const hasCrowd = byAvatar[id].some(n => n.crowd);
+      const clipNames = [...new Set((hasCrowd ? STAGE_DANCE : []).concat(INST_CLIPS))].filter(cn => ST.clips[id] && ST.clips[id][cn]); // Round-4: street-only avatars skip dance clips (bake memory)
+      const clips = {}; const rows = []; let totalFrames = 0;
+      for (const cn of clipNames) {
+        const clip = ST.clips[id][cn];
+        const frames = Math.max(1, Math.floor(clip.duration * FPS) + 1);
+        const clone = cloneSkinned(tpl);
+        const mixer = new THREE.AnimationMixer(clone);
+        const act = mixer.clipAction(clip); act.play();
+        let skel = null;
+        clone.traverse(o => { if (!skel && o.isSkinnedMesh) skel = o.skeleton; });
+        const arr = new Float32Array(frames * bones * 16);
+        for (let k = 0; k < frames; k++) {
+          act.time = k / FPS; mixer.update(0); clone.updateMatrixWorld(true);
+          if (skel) { skel.update(); arr.set(skel.boneMatrices, k * bones * 16); }
+        }
+        clips[cn] = { base: totalFrames, frames, dur: clip.duration };
+        rows.push(arr); totalFrames += frames;
+      }
+      /* Round-15: half-float bake storage. Float32 bakes were 187MB CPU+GPU (45% of
+       * JS heap — mem-256 profile GC-thrashed). fp16 relative error ~2^-11 on bone
+       * matrix entries (~1-3mm at rig scale, sign-off bound, gate-verified). */
+      const data = new Uint16Array(bones * 4 * totalFrames * 4);
+      let off = 0;
+      for (const a of rows) {
+        for (let i = 0; i < a.length; i++) data[off + i] = _toHalf(a[i]);
+        off += a.length;
+      }
+      const tex = new THREE.DataTexture(data, bones * 4, totalFrames, THREE.RGBAFormat, THREE.HalfFloatType);
+      tex.userData = tex.userData || {}; tex.userData.__viBake = true; // Round-22: vi-perf frees CPU data after first upload (94MB)
+      tex.minFilter = tex.magFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.needsUpdate = true;
+      if (window.__viPerf && __viPerf.warmTexture) { try { __viPerf.warmTexture(tex); } catch (e) {} } // Round-6: custom uniform slot — queue explicitly or first-draw eats 200ms/teleport
+      const tplParts = [];
+      tpl.traverse(o => { if (o.isSkinnedMesh) tplParts.push(o); });
+      const members = byAvatar[id];
+      const meshes = [];
+      for (let pi = 0; pi < tplParts.length; pi++) {
+        const tp = tplParts[pi];
+        const geo = tp.geometry.clone();
+        const srcMat = Array.isArray(tp.material) ? tp.material[0] : tp.material;
+        const mat = srcMat.clone();
+        patchInstancedSkin(mat, tex, tp.bindMatrix.clone());
+        const im = new THREE.InstancedMesh(geo, mat, members.length);
+        im.name = 'viInstCrowd_' + id + '_' + pi;
+        im.frustumCulled = false;
+        im.castShadow = tp.castShadow;
+        const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+        patchInstancedSkin(dm, tex, tp.bindMatrix.clone());
+        im.customDepthMaterial = dm;
+        im.userData.__noMerge = true;
+        geo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(new Float32Array(members.length), 1).setUsage(THREE.DynamicDrawUsage));
+        geo.setAttribute('aClipBase', new THREE.InstancedBufferAttribute(new Float32Array(members.length), 1).setUsage(THREE.DynamicDrawUsage));
+        geo.setAttribute('aClipFrames', new THREE.InstancedBufferAttribute(new Float32Array(members.length), 1).setUsage(THREE.DynamicDrawUsage));
+        group.add(im); meshes.push(im);
+      }
+      A[id] = { meshes, clips, members };
+      members.forEach((n, slot) => { n._inst = { slot, avatar: A[id] }; });
+    }
+    scene.add(group);
+    return { group, A };
+  }
+  function setCpuPartsVisible(n, vis) {
+    const P = n.viP; if (!P || n._cpuShown === vis) return;
+    n._cpuShown = vis;
+    P.inner.traverse(o => { if (o.isSkinnedMesh) o.visible = vis; });
+  }
+  function zeroInstanced(n) {
+    const inst = n._inst; if (!inst) return;
+    for (const m of inst.avatar.meshes) { m.setMatrixAt(inst.slot, _instZero); m.instanceMatrix.needsUpdate = true; }
+  }
+  function driveInstanced(n, name, t, rate) {
+    const P = n.viP, g = n.g, inst = n._inst;
+    const ci = inst.avatar.clips[name];
+    if (!ci) { n._inst = null; setCpuPartsVisible(n, true); return false; }
+    setCpuPartsVisible(n, false);
+    if (P._instClip !== name) {
+      P._instClip = name; P._instPhase = 0;
+      for (const m of inst.avatar.meshes) {
+        m.geometry.getAttribute('aClipBase').setX(inst.slot, ci.base);
+        m.geometry.getAttribute('aClipFrames').setX(inst.slot, ci.frames);
+      }
+    }
+    if (t) {
+      P._instPhase = ((P._instPhase || 0) + t * (rate || 1)) % ci.dur;
+    }
+    if (!g.visible || !g.parent) { zeroInstanced(n); return true; } // !parent = stream-detached: original hides by detachment, mirror it
+    inst.avatar._shown = (inst.avatar._shown || 0) + 1; // Round-4: per-avatar submit gating (zero-scale instances still cost submission+vertex)
+    g.updateMatrix(); P.holder.updateMatrix(); P.inner.updateMatrix();
+    _instM1.multiplyMatrices(g.matrix, P.holder.matrix).multiply(P.inner.matrix);
+    for (const m of inst.avatar.meshes) {
+      m.setMatrixAt(inst.slot, _instM1);
+      m.instanceMatrix.needsUpdate = true;
+      const pa = m.geometry.getAttribute('aPhase');
+      pa.setX(inst.slot, P._instPhase || 0); pa.needsUpdate = true;
+      const ba = m.geometry.getAttribute('aClipBase'); if (ba) ba.needsUpdate = true;
+      const fa = m.geometry.getAttribute('aClipFrames'); if (fa) fa.needsUpdate = true;
+    }
+    return true;
+  }
+
   function updCrowdMember(n, dt) {
     const P = n.viP, g = n.g;
     if (n.dead) {
       if (P.deadT < 0) {
         if (limpBudget <= 0) return; // stagger mass stage-crowd ragdolls cleanly across frames!
         limpBudget--; P.deadT = 0; freeze(P); startLimp(P, g);
+        if (n._inst && ST.instanced) { setCpuPartsVisible(n, true); zeroInstanced(n); } // Round-3: CPU path owns the corpse
       }
       P.deadT += dt; if (g.visible) stepLimp(P, n, dt);
       return;
     }
     if (P.deadT >= 0) { // the game revived the body off-screen: back to the spot
-      P.deadT = -1; P.limp = null; g.position.set(n.home.x, 0, n.home.z); g.rotation.set(0, n.home.ry, 0); play(P, n.mood, 0, Math.random() * 10); P.mixer.update(0.016); curlFingers(P, 0.45);
+      P.deadT = -1; P.limp = null; g.position.set(n.home.x, 0, n.home.z); g.rotation.set(0, n.home.ry, 0); play(P, n.mood, 0, Math.random() * 10); P._animT = 1; P.mixer.update(0.016); curlFingers(P, 0.45);
     }
     let mode = 'dance', speed = 0;
     if (n.panic > 0) { mode = 'flee'; n.calm = 9 + Math.random() * 6; }
@@ -532,18 +797,28 @@
       _v.set(n.home.x - g.position.x, 0, n.home.z - g.position.z); _v.normalize(); speed = 1.3;
       const yaw = Math.atan2(_v.x, _v.z); g.rotation.y += Math.atan2(Math.sin(yaw - g.rotation.y), Math.cos(yaw - g.rotation.y)) * Math.min(1, dt * 4);
     } else if (mode === 'dance') {
-      g.rotation.y += Math.atan2(Math.sin(n.home.ry - g.rotation.y), Math.cos(n.home.ry - g.rotation.y)) * Math.min(1, dt * 2);
+      const dAng = Math.atan2(Math.sin(n.home.ry - g.rotation.y), Math.cos(n.home.ry - g.rotation.y));
+      /* Round-2: snap the exponential ease at convergence (1e-4 rad ≈ 0.03px at closest
+       * range — rasterizer-identical). Without the snap rotation.y changes by <1ulp/frame
+       * forever and still-detection (below) could never fire for dancers. */
+      if (Math.abs(dAng) < 1e-4) g.rotation.y = n.home.ry;
+      else g.rotation.y += dAng * Math.min(1, dt * 2);
     }
     if (speed) {
       const f = speed * dt, nx = g.position.x + Math.sin(g.rotation.y) * f, nz = g.position.z + Math.cos(g.rotation.y) * f;
       if (nz < 325 && nz > 240 && Math.abs(nx) < 120) { g.position.x = nx; g.position.z = nz; }
     }
-    const t = shouldAnimate(P, g, dt); if (!t) return;
+    const t = shouldAnimate(P, g, dt); P._animT = t;
     const name = mode === 'flee' ? 'run_neutral' : mode === 'return' ? 'walk_neutral_01' : mode === 'idle' ? (n.home.x > 0 ? 'idle_look_around_01' : 'cell_phone_textmessage') : n.mood;
+    if (n._inst && ST.instanced) {
+      const rate = speed ? Math.min(2.2, Math.max(0.45, speed / (ST.speeds[P.g + (mode === 'flee' ? 'run' : 'walk')] || speed))) : 1;
+      if (driveInstanced(n, name, t, rate)) return; // Round-3 A3.1 (false -> CPU fallback below)
+    }
+    if (!t) return;
     const a = play(P, name, 0.3);
     if (a && speed) a.timeScale = speed / (ST.speeds[P.g + (mode === 'flee' ? 'run' : 'walk')] || speed);
     P.mixer.update(t);
-    curlFingers(P, mode === 'flee' ? 0.78 : 0.48);
+    if (P.lastDist < 15) curlFingers(P, mode === 'flee' ? 0.78 : 0.48);
   }
 
   /* ---------- load ---------- */
@@ -601,6 +876,9 @@
     purgeFallbackNpcTextures();
     makeCrowd(108);
     if (window.__viStageCrowd) { __viStageCrowd.body.visible = false; __viStageCrowd.head.visible = false; }
+    if (window.__viPerf && __viPerf.rewarmTextures) { try { __viPerf.rewarmTextures(); } catch (e) {} } // Round-3: async textures upload on budget, not first-sight
+    try { ST.instanced = initInstancedCrowd(); } catch (e) { console.warn('vi-crowd instanced init failed, CPU path:', e); ST.instanced = null; } // Round-3 A3.1
+    if (window.__viPerf && __viPerf.rewarmTextures) { try { __viPerf.rewarmTextures(); } catch (e) {} } // Round-6: bake textures (11-26MB each) must queue NOW, not first-draw at teleport arrival
     ST.ready = true;
   }).catch(e => console.warn('vi-crowd: load failed, keeping procedural people', e));
 
@@ -635,6 +913,46 @@
     }
   }
 
+  /* Round-2 lossless still-freeze. Bones are written ONLY inside this tick (game.html
+   * poses fallback peds only when !n.viP — audited). When a ped was not animated this
+   * frame (mixer idle: _animT==0), fingers state is unchanged, and its root transform is
+   * BIT-IDENTICAL to last frame, every matrixWorld in its subtree is already correct —
+   * vi-perf's prune override skips the walk (the profile showed matrix updates ≈45% of
+   * JS at the stage crowd). Any external move is caught by the transform compare. */
+  /* Round-3 (research A3.10): r128's renderer calls Skeleton.update() per rendered
+   * skinned mesh per frame — flattening every bone and re-uploading the whole bone
+   * texture — even when nothing moved. For a still ped the resident bone texture is
+   * already correct, so swap update() to a noop until the ped animates again.
+   * Wake path: markStill recomputes every tick BEFORE render, restoring first. */
+  function setSkeletonFrozen(P, frozen) {
+    if (!P || P._skelFrozen === frozen) return;
+    P._skelFrozen = frozen;
+    if (!P._skins) {
+      P._skins = [];
+      P.inner.traverse(o => { if (o.isSkinnedMesh && o.skeleton) P._skins.push(o.skeleton); });
+    }
+    for (let i = 0; i < P._skins.length; i++) {
+      const s = P._skins[i];
+      if (frozen) { if (!s._viOrigUpdate) s._viOrigUpdate = s.update; s.update = function () {}; }
+      else if (s._viOrigUpdate) s.update = s._viOrigUpdate;
+    }
+  }
+  function markStill(n) {
+    const P = n.viP, g = n.g;
+    if (!P || !g) return;
+    const instanced = !!(n._inst && ST.instanced && !n.dead);
+    const still = instanced ? true : (!n.dead && g.visible && !P._animT && P.fingersFrozen === P._ff
+      && g.position.x === P._px && g.position.y === P._py && g.position.z === P._pz
+      && g.rotation.x === P._rx && g.rotation.y === P._ry && g.rotation.z === P._rz
+      && g.quaternion.x === P._qx && g.quaternion.y === P._qy && g.quaternion.z === P._qz && g.quaternion.w === P._qw);
+    g._viStill = !!still; // Round-3: instanced members' CPU subtrees never render (bones static) — walk always skippable
+    setSkeletonFrozen(P, !!still && !instanced);
+    P._px = g.position.x; P._py = g.position.y; P._pz = g.position.z;
+    P._rx = g.rotation.x; P._ry = g.rotation.y; P._rz = g.rotation.z;
+    P._qx = g.quaternion.x; P._qy = g.quaternion.y; P._qz = g.quaternion.z; P._qw = g.quaternion.w;
+    P._ff = P.fingersFrozen;
+  }
+
   /* ---------- per-frame ---------- */
   const prev = window.__viceTick;
   window.__viceTick = (dt, tm) => {
@@ -648,7 +966,8 @@
       setPedCull(tier);
       cam.updateMatrixWorld(); pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); frus.setFromProjectionMatrix(pm);
       const d = Math.min(dt, 0.1);
-      for (const n of ST.peds) updPed(n, d);
+      if (ST.instanced) for (const _id in ST.instanced.A) ST.instanced.A[_id]._shown = 0; // Round-4 submit gating reset
+      for (const n of ST.peds) { updPed(n, d); markStill(n); }
       const nearStage = Math.hypot(cam.position.x, cam.position.z - 316) < 170;
       /* Was `n.g.visible = nearStage && n.g.visible`, which latched to false the first
          time the player left the stage and never came back. Recompute from distance
@@ -657,8 +976,10 @@
         const dd = Math.hypot(n.g.position.x - cam.position.x, n.g.position.z - cam.position.z);
         const show = nearStage && dd < pedCull;
         if (n.g.visible !== show) n.g.visible = show;
-        if (show || n.dead) updCrowdMember(n, d);
+        if (show || n.dead) { updCrowdMember(n, d); markStill(n); }
+        else if (n._inst && ST.instanced && !n.dead) zeroInstanced(n); // Round-3: scene-level instances need explicit hide (group visible flag does not reach them)
       }
+      if (ST.instanced) for (const _id in ST.instanced.A) { const _A = ST.instanced.A[_id]; const _v = _A._shown > 0; for (const _m of _A.meshes) _m.visible = _v; } // Round-4: skip submitting zero-instance avatars
       streamCrowd();
     } catch (e) { console.warn('vi-crowd tick', e); }
   };

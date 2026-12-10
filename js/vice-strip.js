@@ -1811,8 +1811,8 @@
 
   var gltfLoader = new THREE_.GLTFLoader();
   if (THREE_.DRACOLoader) {
-    dracoLoader = new THREE_.DRACOLoader();
-    dracoLoader.setDecoderPath('assets/vendor/three/draco/');
+    dracoLoader = window.__viDracoShared();
+    dracoLoader
     gltfLoader.setDRACOLoader(dracoLoader);
   }
 

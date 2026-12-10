@@ -62,13 +62,19 @@
     return c._ph;
   }
 
-  /* ---------- 3. Collision geometry ---------- */
+  /* ---------- 3. Collision geometry (O(1) spatial hash + zero-alloc circleRect) ---------- */
   const near = [];
+  const _crOut = new Float64Array(5);
   function gatherCols(x, z, R) {
     near.length = 0;
+    const grid = window.__viColsGrid;
+    if (grid) {
+      grid.queryGround(x - R, x + R, z - R, z + R, near);
+      return near;
+    }
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
-      if (c.length >= 6 && (c[4] > 1.6 || c[5] < 0.35)) continue; // only ground-level walls stop cars
+      if (c.length >= 6 && (c[4] > 1.6 || c[5] < 0.35)) continue;
       if (c[1] < x - R || c[0] > x + R || c[3] < z - R || c[2] > z + R) continue;
       near.push(c);
     }
@@ -100,24 +106,30 @@
   }
   function circleRect(cx, cz, r, b) {
     const qx = clampN(cx, b[0], b[1]), qz = clampN(cz, b[2], b[3]);
-    let dx = cx - qx, dz = cz - qz, d2 = dx * dx + dz * dz;
-    if (d2 > r * r) return null;
-    if (d2 > 1e-8) { const d = Math.sqrt(d2); return [dx / d, dz / d, r - d, qx, qz]; }
-    // centre inside the rect: push out along the shallowest axis
+    const dx = cx - qx, dz = cz - qz, d2 = dx * dx + dz * dz;
+    if (d2 > r * r) return false;
+    if (d2 > 1e-8) {
+      const d = Math.sqrt(d2);
+      _crOut[0] = dx / d; _crOut[1] = dz / d; _crOut[2] = r - d; _crOut[3] = qx; _crOut[4] = qz;
+      return true;
+    }
     const l = cx - b[0], rr = b[1] - cx, t = cz - b[2], bb = b[3] - cz, m = Math.min(l, rr, t, bb);
-    if (m === l) return [-1, 0, l + r, b[0], cz]; if (m === rr) return [1, 0, rr + r, b[1], cz];
-    if (m === t) return [0, -1, t + r, cx, b[2]]; return [0, 1, bb + r, cx, b[3]];
+    if (m === l) { _crOut[0] = -1; _crOut[1] = 0; _crOut[2] = l + r; _crOut[3] = b[0]; _crOut[4] = cz; }
+    else if (m === rr) { _crOut[0] = 1; _crOut[1] = 0; _crOut[2] = rr + r; _crOut[3] = b[1]; _crOut[4] = cz; }
+    else if (m === t) { _crOut[0] = 0; _crOut[1] = -1; _crOut[2] = t + r; _crOut[3] = cx; _crOut[4] = b[2]; }
+    else { _crOut[0] = 0; _crOut[1] = 1; _crOut[2] = bb + r; _crOut[3] = cx; _crOut[4] = b[3]; }
+    return true;
   }
   function collide(c, ph, sp) {
     const g = c.g, s = Math.sin(g.rotation.y), co = Math.cos(g.rotation.y);
     let worst = 0, hx = 0, hz = 0, hnx = 0, hnz = 0;
-    for (const off of OFFS) {
+    for (let oi = 0; oi < 3; oi++) {
+      const off = OFFS[oi];
       const cx = g.position.x + s * off, cz = g.position.z + co * off;
-      for (const b of near) {
-        const h = circleRect(cx, cz, sp.hull, b);
-        if (!h) continue;
-        const dv = impulse(c, ph, sp, h[3], h[4], h[0], h[1], h[2], null);
-        if (dv > worst) { worst = dv; hx = h[3]; hz = h[4]; hnx = h[0]; hnz = h[1]; }
+      for (let bi = 0; bi < near.length; bi++) {
+        if (!circleRect(cx, cz, sp.hull, near[bi])) continue;
+        const dv = impulse(c, ph, sp, _crOut[3], _crOut[4], _crOut[0], _crOut[1], _crOut[2], null);
+        if (dv > worst) { worst = dv; hx = _crOut[3]; hz = _crOut[4]; hnx = _crOut[0]; hnz = _crOut[1]; }
       }
     }
     // other cars (3 circles each)
@@ -373,57 +385,652 @@
       if (dv > 14) { const hurt = (dv - 14) * 2.2; const ab = Math.min(S.armor, hurt * 0.5); S.armor -= ab; S.hp = Math.max(0, S.hp - (hurt - ab)); }
     } else if (Math.hypot(c.g.position.x - cam.position.x, c.g.position.z - cam.position.z) < 60) crashSound(dv * 0.6);
   }
-  // particles: one pooled sprite system for smoke, fire, sparks, flash
-  const soft = (() => { const cvs = document.createElement('canvas'); cvs.width = cvs.height = 64; const g = cvs.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(cvs); })();
-  const POOL = 120, parts = [];
-  const smokeMat = new THREE.SpriteMaterial({ map: soft, color: 0x5d5a5c, transparent: true, depthWrite: false, opacity: 0.5 });
-  const tyreMat = new THREE.SpriteMaterial({ map: soft, color: 0xd9dbe2, transparent: true, depthWrite: false, opacity: 0.34 });
-  const fireMat = new THREE.SpriteMaterial({ map: soft, color: new THREE.Color(1.0, 0.45, 0.12).multiplyScalar(3), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-  for (let i = 0; i < POOL; i++) { const s = new THREE.Sprite(smokeMat); s.visible = false; s.userData = { life: 0 }; scene.add(s); parts.push(s); }
-  let pI = 0;
-  function emit(mat, x, y, z, vx, vy, vz, size, life, grow) {
-    const s = parts[pI++ % POOL], mm = s.userData.mats || (s.userData.mats = {});
-    // per-sprite material clone so each particle can fade out instead of popping (sprites never batch, so no extra draw calls)
-    const m = mm[mat.uuid] || (mm[mat.uuid] = mat.clone()); m.userData.base = mat.opacity; s.material = m; s.position.set(x, y, z); s.scale.setScalar(size); s.visible = true;
-    Object.assign(s.userData, { life, max: life, vx, vy, vz, grow, size }); return s;
+  // particles & volumetric blast VFX: 100% pooled, zero-GC, never frozen in viStaticWorld!
+  function mkTex(sz, fn) {
+    const cvs = document.createElement('canvas'); cvs.width = cvs.height = sz;
+    fn(cvs.getContext('2d'), sz);
+    const t = new THREE.CanvasTexture(cvs);
+    t.needsUpdate = true;
+    return t;
   }
+  const soft = mkTex(128, (g, S) => {
+    const c = S * 0.5;
+    const gr = g.createRadialGradient(c, c, 0, c, c, c);
+    gr.addColorStop(0, 'rgba(255,255,255,0.95)');
+    gr.addColorStop(0.35, 'rgba(255,255,255,0.55)');
+    gr.addColorStop(0.7, 'rgba(255,255,255,0.16)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  });
+  // Organic turbulent multi-lobe volumetric flame puff (white-hot core -> blazing orange -> fiery crimson tendrils)
+  const fireTex = mkTex(128, (g, S) => {
+    const c = S * 0.5;
+    for (let i = 0; i < 9; i++) {
+      const ang = (i / 9) * Math.PI * 2 + (i % 2) * 0.35;
+      const rad = i === 0 ? 0 : (10 + (i % 3) * 8);
+      const px = c + Math.cos(ang) * rad, py = c + Math.sin(ang) * rad;
+      const r = i === 0 ? 54 : (26 + (i % 3) * 10);
+      const gr = g.createRadialGradient(px, py, 0, px, py, r);
+      if (i === 0) {
+        gr.addColorStop(0, 'rgba(255,255,235,1.0)');
+        gr.addColorStop(0.28, 'rgba(255,215,95,0.92)');
+        gr.addColorStop(0.62, 'rgba(255,95,18,0.52)');
+        gr.addColorStop(1, 'rgba(180,20,0,0)');
+      } else {
+        gr.addColorStop(0, 'rgba(255,185,65,0.52)');
+        gr.addColorStop(0.55, 'rgba(235,68,12,0.28)');
+        gr.addColorStop(1, 'rgba(140,12,0,0)');
+      }
+      g.fillStyle = gr; g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.fill();
+    }
+  });
+  // Billowing dark volumetric smoke cloud with layered puffs
+  const smokeTex = mkTex(128, (g, S) => {
+    const c = S * 0.5;
+    for (let i = 0; i < 11; i++) {
+      const ang = i * 2.399;
+      const rad = i === 0 ? 0 : (11 + (i % 4) * 7);
+      const px = c + Math.cos(ang) * rad, py = c + Math.sin(ang) * rad;
+      const r = i === 0 ? 48 : (22 + (i % 3) * 10);
+      const gr = g.createRadialGradient(px, py, 0, px, py, r);
+      const shade = 200 + (i % 3) * 20;
+      gr.addColorStop(0, `rgba(${shade},${shade},${shade},0.55)`);
+      gr.addColorStop(0.55, `rgba(${shade - 40},${shade - 40},${shade - 40},0.28)`);
+      gr.addColorStop(1, 'rgba(80,80,80,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.fill();
+    }
+  });
+  // Incandescent spark / ember streak
+  const sparkTex = mkTex(64, (g, S) => {
+    const c = S * 0.5;
+    const gr = g.createRadialGradient(c, c, 0, c, c, c);
+    gr.addColorStop(0, 'rgba(255,255,245,1)');
+    gr.addColorStop(0.22, 'rgba(255,210,110,0.95)');
+    gr.addColorStop(0.55, 'rgba(255,95,18,0.45)');
+    gr.addColorStop(1, 'rgba(255,40,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  });
+  // Expanding radial blast shockwave ring
+  const ringTex = mkTex(128, (g, S) => {
+    const c = S * 0.5;
+    const gr = g.createRadialGradient(c, c, c * 0.58, c, c, c);
+    gr.addColorStop(0, 'rgba(255,140,40,0)');
+    gr.addColorStop(0.55, 'rgba(255,185,95,0.42)');
+    gr.addColorStop(0.80, 'rgba(255,245,205,0.95)');
+    gr.addColorStop(0.92, 'rgba(255,120,30,0.45)');
+    gr.addColorStop(1, 'rgba(255,60,10,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  });
+  // Dark scorched asphalt crater decal
+  const scorchTex = mkTex(128, (g, S) => {
+    const c = S * 0.5;
+    const gr = g.createRadialGradient(c, c, 0, c, c, c);
+    gr.addColorStop(0, 'rgba(8,6,6,0.92)');
+    gr.addColorStop(0.45, 'rgba(18,14,12,0.72)');
+    gr.addColorStop(0.78, 'rgba(25,20,18,0.28)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  });
+
+  const POOL = 220, parts = [];
+  const fxGroup = new THREE.Group();
+  fxGroup.name = 'viFxPool';
+  fxGroup.visible = false;
+  fxGroup.matrixAutoUpdate = false;
+  const FX_NOOP = function () {};
+  fxGroup.updateMatrixWorld = FX_NOOP;
+  fxGroup.userData = { __dynamic: true, __fx: true, __noMerge: true };
+  scene.add(fxGroup);
+  const activeParts = [];
+  let activeBlasts = 0, activeWrecks = 0;
+
+  const smokeMat = new THREE.SpriteMaterial({ map: smokeTex, color: 0x5d5a5c, transparent: true, depthWrite: false, opacity: 0.55 });
+  const smokeDark = new THREE.SpriteMaterial({ map: smokeTex, color: 0x161416, transparent: true, depthWrite: false, opacity: 0.82 });
+  const tyreMat = new THREE.SpriteMaterial({ map: soft, color: 0xd9dbe2, transparent: true, depthWrite: false, opacity: 0.34 });
+  const fireMat = new THREE.SpriteMaterial({ map: fireTex, color: new THREE.Color(1.0, 0.58, 0.20).multiplyScalar(2.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.95 });
+  const sparkMat = new THREE.SpriteMaterial({ map: sparkTex, color: new THREE.Color(1.0, 0.78, 0.35).multiplyScalar(3.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 1.0 });
+  for (let i = 0; i < POOL; i++) {
+    const s = new THREE.Sprite(smokeMat);
+    s.visible = false;
+    s.frustumCulled = false;
+    s.matrixAutoUpdate = false;
+    s.userData = { life: 0, active: false, __dynamic: true, __fx: true };
+    fxGroup.add(s);
+    parts.push(s);
+  }
+  let pI = 0;
+  function wakeFxGroup() {
+    if (!fxGroup.visible) fxGroup.visible = true;
+  }
+  function emit(mat, x, y, z, vx, vy, vz, size, life, grow, opts) {
+    wakeFxGroup();
+    const s = parts[pI++ % POOL], mm = s.userData.mats || (s.userData.mats = {});
+    const m = mm[mat.uuid] || (mm[mat.uuid] = mat.clone());
+    m.userData.base = mat.opacity;
+    m.rotation = Math.random() * Math.PI * 2;
+    s.material = m;
+    s.position.set(x, y, z);
+    s.scale.setScalar(size);
+    s.updateMatrix();
+    s.matrixWorld.copy(s.matrix);
+    s.visible = true;
+    const o = opts || {};
+    if (!s.userData.active) { s.userData.active = true; activeParts.push(s); }
+    Object.assign(s.userData, {
+      life, max: life, vx, vy, vz, grow, size,
+      grav: o.grav || 0,
+      drag: o.drag || 0,
+      spin: o.spin != null ? o.spin : (Math.random() - 0.5) * 1.8,
+      isFire: mat === fireMat
+    });
+    return s;
+  }
+
+  // Pooled 3D Volumetric GLSL Fireball + Expanding Shockwave Ring + Scorch Crater (4 reusable rigs, 0 GC!)
+  const blastGeo = new THREE.IcosahedronGeometry(1.0, 4);
+  const ringGeo = new THREE.PlaneGeometry(2.0, 2.0).rotateX(-Math.PI / 2);
+  const scorchGeo = new THREE.PlaneGeometry(6.8, 6.8).rotateX(-Math.PI / 2);
+  const scorchMat = new THREE.MeshBasicMaterial({ map: scorchTex, transparent: true, depthWrite: false, opacity: 0.88, polygonOffset: true, polygonOffsetFactor: -2 });
+  const BLAST_VERT = `
+    uniform float uTime;
+    uniform float uAge;
+    varying vec3 vNorm;
+    varying vec3 vObjPos;
+    varying vec3 vViewDir;
+    float hash3(vec3 p) {
+      return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+    }
+    float vnoise(vec3 p) {
+      vec3 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(mix(hash3(i), hash3(i + vec3(1,0,0)), f.x), mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y),
+        mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x), mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y),
+        f.z
+      );
+    }
+    void main() {
+      vec3 p = position * 2.4 + vec3(0.0, -uTime * 2.6, 0.0);
+      float n = vnoise(p) * 0.65 + vnoise(p * 2.1 + vec3(3.1, -uTime * 3.8, 1.7)) * 0.35;
+      float disp = (n - 0.48) * (0.38 + uAge * 0.42);
+      vObjPos = position;
+      vec3 displaced = position + normal * disp;
+      vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
+      vNorm = normalize(normalMatrix * normal);
+      vViewDir = normalize(-mvPos.xyz);
+      gl_Position = projectionMatrix * mvPos;
+    }
+  `;
+  const BLAST_FRAG = `
+    uniform float uTime;
+    uniform float uAge;
+    varying vec3 vNorm;
+    varying vec3 vObjPos;
+    varying vec3 vViewDir;
+    float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+    float vn3(vec3 p) {
+      vec3 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+        mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y),
+        f.z
+      );
+    }
+    void main() {
+      float ndv = clamp(abs(dot(normalize(vNorm), normalize(vViewDir))), 0.0, 1.0);
+      // Multi-octave per-pixel 3D billowing cauliflower turbulence (zero low-poly silhouette!)
+      vec3 q = vObjPos * 3.4 + vec3(0.0, -uTime * 3.0, 0.0);
+      float fbm = vn3(q) * 0.54 + vn3(q * 2.15 + vec3(4.2, -uTime * 2.1, 1.3)) * 0.30 + vn3(q * 4.5) * 0.16;
+      // Soft volumetric Fresnel edge dissolution so outer edge is always wispy flame & smoke, never a hard polygon!
+      float edgeSoft = smoothstep(0.14, 0.64, ndv + (fbm - 0.48) * 0.55);
+      // Deep crevices glow white-hot -> molten orange -> fiery crimson, outer billows cool into dark charcoal soot
+      float crackHeat = (1.0 - fbm) * 1.15 + ndv * 0.45 - uAge * 0.95;
+      float heat = clamp(crackHeat, 0.0, 1.0);
+      vec3 soot = vec3(0.05, 0.04, 0.045);
+      vec3 crimson = vec3(1.05, 0.12, 0.01);
+      vec3 orange = vec3(2.35, 0.68, 0.06);
+      vec3 core = vec3(3.1, 2.35, 1.05);
+      vec3 col = mix(soot, crimson, smoothstep(0.16, 0.42, heat));
+      col = mix(col, orange, smoothstep(0.40, 0.72, heat));
+      col = mix(col, core, smoothstep(0.72, 0.96, heat));
+      float erode = smoothstep(uAge * 1.05 - 0.12, uAge * 1.05 + 0.24, fbm * 0.75 + ndv * 0.42);
+      float alpha = clamp(edgeSoft * erode * (1.0 - smoothstep(0.58, 1.0, uAge)), 0.0, 1.0);
+      if (alpha < 0.02) discard;
+      gl_FragColor = vec4(col, alpha * 0.94);
+    }
+  `;
+  const BLAST_POOL = [];
+  for (let i = 0; i < 4; i++) {
+    const bMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uAge: { value: 0 } },
+      vertexShader: BLAST_VERT, fragmentShader: BLAST_FRAG,
+      transparent: true, depthWrite: false, side: THREE.FrontSide
+    });
+    const ball = new THREE.Mesh(blastGeo, bMat);
+    ball.visible = false; ball.frustumCulled = false; ball.matrixAutoUpdate = false; ball.renderOrder = 8;
+    ball.userData = { __dynamic: true, __fx: true, __noMerge: true };
+    const rMat = new THREE.MeshBasicMaterial({ map: ringTex, color: new THREE.Color(1.0, 0.65, 0.25).multiplyScalar(2.2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(ringGeo, rMat);
+    ring.visible = false; ring.frustumCulled = false; ring.matrixAutoUpdate = false; ring.renderOrder = 7;
+    ring.userData = { __dynamic: true, __fx: true, __noMerge: true };
+    const sc = new THREE.Mesh(scorchGeo, scorchMat);
+    sc.visible = false; sc.frustumCulled = false; sc.matrixAutoUpdate = false; sc.renderOrder = 2;
+    sc.userData = { __dynamic: true, __fx: true, __noMerge: true };
+    fxGroup.add(ball, ring, sc);
+    BLAST_POOL.push({ ball, bMat, ring, rMat, sc, age: 99, maxAge: 1.05, scAge: 99, maxScale: 5.8, ringScale: 12.0, x: 0, y: 0, z: 0 });
+  }
+  let blastIdx = 0;
+
+  // Pooled 3D Volumetric Roaring Car-Wreck Flame Rig (4 reusable animated GLSL flame tongues, 0 GC!)
+  const WRECK_FLAME_VERT = `
+    uniform float uTime;
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      vec3 p = position;
+      float h = clamp(uv.y, 0.0, 1.0);
+      float sway = sin(uTime * 9.5 + p.x * 3.2 + h * 5.0) * 0.16 * h;
+      float swayZ = cos(uTime * 8.2 + p.z * 3.7 + h * 4.5) * 0.14 * h;
+      p.x += sway;
+      p.z += swayZ;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+    }
+  `;
+  const WRECK_FLAME_FRAG = `
+    uniform float uTime;
+    uniform float uSeed;
+    varying vec2 vUv;
+    float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n2(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h2(i), h2(i + vec2(1,0)), f.x), mix(h2(i + vec2(0,1)), h2(i + vec2(1,1)), f.x), f.y);
+    }
+    void main() {
+      float x = abs(vUv.x - 0.5) * 2.0;
+      float y = vUv.y;
+      vec2 np = vec2(vUv.x * 4.2 + uSeed, y * 3.6 - uTime * 3.8);
+      float fbm = n2(np) * 0.62 + n2(np * 2.3 + vec2(1.7, -uTime * 2.4)) * 0.38;
+      float shape = (1.0 - x * (0.75 + y * 0.85)) * (1.0 - y * 0.82) + (fbm - 0.46) * (0.45 + y * 0.65);
+      float mask = smoothstep(0.18, 0.52, shape) * smoothstep(0.0, 0.12, y) * (1.0 - smoothstep(0.75, 1.0, y));
+      if (mask < 0.02) discard;
+      vec3 red = vec3(1.4, 0.16, 0.01);
+      vec3 orange = vec3(2.6, 0.88, 0.10);
+      vec3 yellow = vec3(3.4, 2.85, 1.35);
+      float t = clamp(shape * 1.15 - y * 0.32, 0.0, 1.0);
+      vec3 col = mix(red, orange, smoothstep(0.18, 0.55, t));
+      col = mix(col, yellow, smoothstep(0.55, 0.92, t));
+      gl_FragColor = vec4(col, mask * 0.92);
+    }
+  `;
+  function buildFlameClusterGeo() {
+    // 3 crossed curved flame quads (engine + cabin fire cluster, ~12 tris total!)
+    const pos = [], uv = [], idx = [];
+    const quads = [
+      { ox: 0, oz: 0, w: 1.55, h: 2.35, rot: 0 },
+      { ox: 0, oz: 0, w: 1.45, h: 2.20, rot: Math.PI / 3 },
+      { ox: 0, oz: 0, w: 1.45, h: 2.15, rot: -Math.PI / 3 },
+      { ox: 0.35, oz: -0.95, w: 1.15, h: 1.75, rot: 0.45 },
+      { ox: -0.35, oz: -0.95, w: 1.15, h: 1.70, rot: -0.45 }
+    ];
+    let base = 0;
+    for (let q = 0; q < quads.length; q++) {
+      const Q = quads[q], c = Math.cos(Q.rot), s = Math.sin(Q.rot), hw = Q.w * 0.5;
+      const segs = 3;
+      for (let r = 0; r <= segs; r++) {
+        const ty = r / segs, y = ty * Q.h;
+        pos.push(Q.ox - c * hw, y, Q.oz - s * hw, Q.ox + c * hw, y, Q.oz + s * hw);
+        uv.push(0, ty, 1, ty);
+      }
+      for (let r = 0; r < segs; r++) {
+        const a = base + r * 2, b = a + 1, cc = a + 2, d = a + 3;
+        idx.push(a, b, d, a, d, cc);
+      }
+      base += (segs + 1) * 2;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    return g;
+  }
+  const wreckFlameGeo = buildFlameClusterGeo();
+  const WRECK_FIRES = [];
+  for (let i = 0; i < 4; i++) {
+    const fm = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uSeed: { value: i * 13.7 } },
+      vertexShader: WRECK_FLAME_VERT, fragmentShader: WRECK_FLAME_FRAG,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+    });
+    const mesh = new THREE.Mesh(wreckFlameGeo, fm);
+    mesh.visible = false; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.renderOrder = 9;
+    mesh.userData = { __dynamic: true, __fx: true, __noMerge: true };
+    fxGroup.add(mesh);
+    WRECK_FIRES.push({ mesh, mat: fm, car: null, life: 0, maxLife: 45 });
+  }
+  let wreckFireIdx = 0;
+  function attachWreckFire(car) {
+    wakeFxGroup();
+    // Reuse existing rig if car already has one
+    let slot = WRECK_FIRES.find(w => w.car === car);
+    if (!slot) slot = WRECK_FIRES[wreckFireIdx++ % WRECK_FIRES.length];
+    if (!slot.mesh.visible) activeWrecks++;
+    slot.car = car;
+    slot.life = slot.maxLife;
+    slot.mesh.visible = true;
+  }
+
+  let blastLightT = 0, blastLightX = 0, blastLightY = 1.5, blastLightZ = 0, blastLightPeak = 0;
+  let fxClock = 0;
+
+  function triggerExplosion(x, y, z, radius, opts) {
+    const R = radius || 9.0;
+    const isBig = !opts || opts.big !== false;
+    const flr = (typeof gY === 'function' ? gY(x, z) : 0);
+    const by = Math.max(flr + 0.35, y || (flr + 0.8));
+
+    // 1) Pooled 3D Volumetric GLSL Fireball + Ground Shockwave Ring + Scorch Crater
+    wakeFxGroup();
+    const b = BLAST_POOL[blastIdx++ % BLAST_POOL.length];
+    if (!b.ball.visible && !b.sc.visible) activeBlasts++;
+    b.age = 0;
+    b.maxAge = isBig ? 1.05 : 0.82;
+    b.maxScale = isBig ? Math.max(3.2, R * 0.38) : Math.max(2.6, R * 0.30);
+    b.ringScale = Math.max(9.5, R * 1.35);
+    b.scAge = 0;
+    b.x = x; b.y = by; b.z = z;
+    b.ball.position.set(x, by + 0.5, z);
+    b.ball.scale.setScalar(0.6);
+    b.ball.updateMatrix(); b.ball.matrixWorld.copy(b.ball.matrix);
+    b.ball.visible = true;
+    b.ring.position.set(x, flr + 0.14, z);
+    b.ring.scale.setScalar(0.8);
+    b.ring.updateMatrix(); b.ring.matrixWorld.copy(b.ring.matrix);
+    b.ring.visible = true;
+    b.sc.position.set(x, flr + 0.06, z);
+    b.sc.rotation.y = Math.random() * Math.PI * 2;
+    b.sc.updateMatrix(); b.sc.matrixWorld.copy(b.sc.matrix);
+    b.sc.visible = true;
+
+    // 2) Dense Layered Turbulent Fire Plumes (inner incandescent core + wide fiery billows)
+    const nFire = isBig ? 34 : 26;
+    for (let i = 0; i < nFire; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 2.0 + Math.random() * (isBig ? 10.5 : 8.5);
+      const up = 2.5 + Math.random() * (isBig ? 10.5 : 8.0);
+      emit(fireMat,
+        x + (Math.random() - 0.5) * 1.4, by + Math.random() * 1.1, z + (Math.random() - 0.5) * 1.4,
+        Math.cos(ang) * spd, up, Math.sin(ang) * spd,
+        (isBig ? 1.7 : 1.3) + Math.random() * 2.2,
+        0.55 + Math.random() * 0.55,
+        1.45,
+        { drag: 2.2, grav: -1.4 }
+      );
+    }
+    // 3) Billowing Thick Black Smoke Mushroom Column
+    const nSmoke = isBig ? 24 : 18;
+    for (let i = 0; i < nSmoke; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 0.8 + Math.random() * 5.2;
+      emit(smokeDark,
+        x + (Math.random() - 0.5) * 2.2, by + 0.8 + Math.random() * 1.6, z + (Math.random() - 0.5) * 2.2,
+        Math.cos(ang) * spd, 3.2 + Math.random() * 5.5, Math.sin(ang) * spd,
+        2.1 + Math.random() * 1.8,
+        2.8 + Math.random() * 1.8,
+        0.72,
+        { drag: 1.1, grav: -0.6 }
+      );
+    }
+    // 4) High-Velocity Molten Sparks & Embers Arcing Under Gravity
+    const nSparks = isBig ? 26 : 20;
+    for (let i = 0; i < nSparks; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 6.0 + Math.random() * 16.0;
+      emit(sparkMat,
+        x + (Math.random() - 0.5) * 0.8, by + 0.6 + Math.random() * 0.8, z + (Math.random() - 0.5) * 0.8,
+        Math.cos(ang) * spd, 5.0 + Math.random() * 11.5, Math.sin(ang) * spd,
+        0.22 + Math.random() * 0.28,
+        0.65 + Math.random() * 0.75,
+        -0.45,
+        { drag: 0.45, grav: 17.5 }
+      );
+    }
+
+    // 5) Dynamic HDR Explosion Fire Light on surrounding street & buildings (permanent fxPoint pool!)
+    blastLightT = 1.15;
+    blastLightPeak = isBig ? 28 : 22;
+    blastLightX = x; blastLightY = by + 2.2; blastLightZ = z;
+    if (window.__viLights && __viLights.fxPoint) {
+      __viLights.fxPoint.color.setHex(0xff7722);
+      __viLights.fxPoint.position.set(blastLightX, blastLightY, blastLightZ);
+      __viLights.fxPoint.distance = 36;
+      __viLights.fxPoint.intensity = blastLightPeak;
+    }
+
+    // 6) Camera Shake + Sub-Bass Explosion Boom
+    const dCam = Math.hypot(x - cam.position.x, z - cam.position.z);
+    state.shake = Math.min(2.6, state.shake + (isBig ? 1.9 : 1.5) * Math.max(0, 1 - dCam / 75));
+    boom(Math.max(0.12, 1 - dCam / 145));
+  }
+
   function updateParts(dt) {
-    for (const s of parts) {
-      const u = s.userData; if (!s.visible) continue;
-      u.life -= dt; if (u.life <= 0) { s.visible = false; continue; }
+    if (!fxGroup.visible && blastLightT <= 0) return;
+    fxClock += dt;
+    // Update ONLY active sprite particles (0 iterations when idle!)
+    for (let i = activeParts.length - 1; i >= 0; i--) {
+      const s = activeParts[i];
+      const u = s.userData;
+      u.life -= dt;
+      if (u.life <= 0) {
+        s.visible = false;
+        u.active = false;
+        activeParts[i] = activeParts[activeParts.length - 1];
+        activeParts.pop();
+        continue;
+      }
+      if (u.drag) {
+        const df = Math.max(0, 1 - u.drag * dt);
+        u.vx *= df; u.vz *= df;
+      }
+      if (u.grav) u.vy -= u.grav * dt;
       s.position.x += u.vx * dt; s.position.y += u.vy * dt; s.position.z += u.vz * dt;
-      u.size *= 1 + u.grow * dt; s.scale.setScalar(u.size);
-      s.material.opacity = (s.material.userData.base ?? 1) * Math.min(1, (u.life / u.max) * 1.8);
+      if (u.grav > 0 && s.position.y < 0.08) { s.position.y = 0.08; u.vy *= -0.35; u.vx *= 0.6; u.vz *= 0.6; }
+      u.size = Math.max(0.04, u.size * (1 + u.grow * dt));
+      s.scale.setScalar(u.size);
+      s.updateMatrix();
+      s.matrixWorld.copy(s.matrix);
+      const frac = u.life / u.max;
+      s.material.rotation += (u.spin || 0) * dt;
+      s.material.opacity = (s.material.userData.base ?? 1) * Math.min(1, frac * 1.85);
+    }
+
+    // Update 3D Volumetric GLSL Fireballs + Expanding Shockwaves + Scorch Craters
+    let liveBlasts = 0;
+    if (activeBlasts > 0) {
+      for (let i = 0; i < BLAST_POOL.length; i++) {
+        const b = BLAST_POOL[i];
+        if (b.age < b.maxAge) {
+          b.age += dt;
+          const t = Math.min(1, b.age / b.maxAge);
+          const easeOut = 1 - Math.pow(1 - t, 3);
+          const sc = 0.65 + easeOut * b.maxScale;
+          b.ball.scale.set(sc, sc * (0.92 + t * 0.35), sc);
+          b.ball.position.y = b.y + 0.4 + easeOut * 2.1;
+          b.ball.updateMatrix(); b.ball.matrixWorld.copy(b.ball.matrix);
+          b.bMat.uniforms.uTime.value = fxClock;
+          b.bMat.uniforms.uAge.value = t;
+          if (b.age >= b.maxAge) b.ball.visible = false;
+
+          const rt = Math.min(1, b.age / 0.46);
+          if (rt < 1) {
+            const rSc = 0.8 + (1 - Math.pow(1 - rt, 2.4)) * b.ringScale;
+            b.ring.scale.setScalar(rSc);
+            b.ring.updateMatrix(); b.ring.matrixWorld.copy(b.ring.matrix);
+            b.rMat.opacity = (1 - rt) * 0.92;
+          } else {
+            b.ring.visible = false;
+          }
+        }
+        if (b.sc.visible) {
+          b.scAge += dt;
+          if (b.scAge > 45) b.sc.visible = false;
+        }
+        if (b.ball.visible || b.ring.visible || b.sc.visible) liveBlasts++;
+      }
+      activeBlasts = liveBlasts;
+    }
+
+    // Update Pooled 3D Roaring Car-Wreck Flame Clusters & Flickering Firelight
+    let nearestFire = null, nearestFireD2 = 42 * 42;
+    let liveWrecks = 0;
+    if (activeWrecks > 0) {
+      for (let i = 0; i < WRECK_FIRES.length; i++) {
+        const wf = WRECK_FIRES[i];
+        if (!wf.car || !wf.mesh.visible) continue;
+        wf.life -= dt;
+        if (wf.life <= 0 || !wf.car._ph || !wf.car._ph.dead) {
+          wf.mesh.visible = false; wf.car = null; continue;
+        }
+        liveWrecks++;
+        const cg = wf.car.g;
+        const sy = Math.sin(cg.rotation.y), cy = Math.cos(cg.rotation.y);
+        const intensity = Math.min(1, wf.life / 8.0);
+        wf.mesh.position.set(cg.position.x + sy * 1.05, cg.position.y + 0.62, cg.position.z + cy * 1.05);
+        wf.mesh.rotation.y = cg.rotation.y;
+        wf.mesh.scale.set(0.95 + intensity * 0.25, 0.45 + intensity * 0.85, 0.95 + intensity * 0.25);
+        wf.mesh.updateMatrix(); wf.mesh.matrixWorld.copy(wf.mesh.matrix);
+        wf.mat.uniforms.uTime.value = fxClock;
+        const dx = cg.position.x - cam.position.x, dz = cg.position.z - cam.position.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < nearestFireD2) { nearestFireD2 = d2; nearestFire = wf; }
+      }
+      activeWrecks = liveWrecks;
+    }
+
+    // Sleep entire FX group when idle (0 scene-graph & 0 frustum traversal cost!)
+    if (activeParts.length === 0 && activeBlasts === 0 && activeWrecks === 0) {
+      fxGroup.visible = false;
+    }
+
+    // Drive permanent fxPoint light for active blasts OR flickering burning car wrecks
+    if (window.__viLights && __viLights.fxPoint) {
+      if (blastLightT > 0) {
+        blastLightT = Math.max(0, blastLightT - dt);
+        const k = blastLightT / 1.15;
+        __viLights.fxPoint.color.setHex(0xff7722);
+        __viLights.fxPoint.position.set(blastLightX, blastLightY, blastLightZ);
+        __viLights.fxPoint.distance = 36;
+        __viLights.fxPoint.intensity = blastLightPeak * k * k * (0.85 + 0.3 * Math.sin(fxClock * 42));
+      } else if (nearestFire && __viLights.fxPoint.intensity < 12) {
+        const flick = 5.5 + 3.2 * Math.sin(fxClock * 19.3) * Math.cos(fxClock * 11.7);
+        const fade = Math.min(1, nearestFire.life / 8.0);
+        __viLights.fxPoint.color.setHex(0xff5a12);
+        __viLights.fxPoint.position.set(nearestFire.mesh.position.x, nearestFire.mesh.position.y + 1.1, nearestFire.mesh.position.z);
+        __viLights.fxPoint.distance = 22;
+        __viLights.fxPoint.intensity = flick * fade;
+      }
     }
   }
-  const burnt = new THREE.MeshStandardMaterial({ color: 0x141211, roughness: 0.92, metalness: 0.2 });
+
+  // Realistic Scorched Charred-Metal Car Wreck PBR Materials (blistered soot + glowing hot ember crevices!)
+  const burntBodyTex = mkTex(256, (g, S) => {
+    g.fillStyle = '#181515'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 1600; i++) {
+      const v = 14 + ((Math.random() * 34) | 0);
+      g.fillStyle = `rgb(${v + 4},${v},${v})`;
+      g.fillRect(Math.random() * S, Math.random() * S, 2 + Math.random() * 10, 2 + Math.random() * 8);
+    }
+    // Scorched blistered ash patches
+    for (let i = 0; i < 45; i++) {
+      const px = Math.random() * S, py = Math.random() * S, r = 6 + Math.random() * 20;
+      const gr = g.createRadialGradient(px, py, 0, px, py, r);
+      gr.addColorStop(0, 'rgba(62,54,48,0.45)');
+      gr.addColorStop(1, 'rgba(12,10,10,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.fill();
+    }
+  });
+  burntBodyTex.wrapS = burntBodyTex.wrapT = THREE.RepeatWrapping;
+  burntBodyTex.encoding = THREE.sRGBEncoding;
+  const burntEmTex = mkTex(256, (g, S) => {
+    g.fillStyle = '#000'; g.fillRect(0, 0, S, S);
+    // Glowing residual molten orange-red ember seams & heat spots
+    for (let i = 0; i < 55; i++) {
+      const px = Math.random() * S, py = Math.random() * S, r = 3 + Math.random() * 12;
+      const gr = g.createRadialGradient(px, py, 0, px, py, r);
+      gr.addColorStop(0, 'rgba(255,140,30,0.85)');
+      gr.addColorStop(0.5, 'rgba(210,38,4,0.45)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.fill();
+    }
+  });
+  burntEmTex.wrapS = burntEmTex.wrapT = THREE.RepeatWrapping;
+  burntEmTex.encoding = THREE.sRGBEncoding;
+  const burntBodyMat = new THREE.MeshStandardMaterial({
+    map: burntBodyTex, emissiveMap: burntEmTex,
+    color: 0x36302e, emissive: new THREE.Color(0xff4208), emissiveIntensity: 1.05,
+    roughness: 0.78, metalness: 0.45, envMapIntensity: 0.85
+  });
+  const burntTireMat = new THREE.MeshStandardMaterial({ color: 0x0d0c0c, roughness: 0.96, metalness: 0.05 });
+
   function updateDamageFx(c, ph, sp, dt) {
     const k = ph.health / sp.health, g = c.g;
     if (k > 0.45 && !ph.dead) return;
     const cp = cam.position; if ((g.position.x - cp.x) ** 2 + (g.position.z - cp.z) ** 2 > 140 * 140) return;
     ph.smokeT -= dt; if (ph.smokeT > 0) return;
-    ph.smokeT = ph.dead ? 0.05 : k < 0.08 ? 0.04 : 0.09;
-    const s = Math.sin(g.rotation.y), co = Math.cos(g.rotation.y), hx = g.position.x + s * 1.5, hz = g.position.z + co * 1.5;
+    ph.smokeT = ph.dead ? 0.045 : k < 0.08 ? 0.04 : 0.09;
+    const s = Math.sin(g.rotation.y), co = Math.cos(g.rotation.y);
+    const hx = g.position.x + s * 1.25, hz = g.position.z + co * 1.25;
     const dark = k < 0.25 || ph.dead;
-    const sm = emit(smokeMat, hx + (Math.random() - 0.5) * 0.6, 1.05, hz + (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.6, 1.4 + Math.random(), (Math.random() - 0.5) * 0.6, 0.6, 2.2, 0.9);
-    sm.material = dark ? smokeDark : smokeMat;
+    emit(dark ? smokeDark : smokeMat,
+      hx + (Math.random() - 0.5) * 0.9, 1.15 + Math.random() * 0.3, hz + (Math.random() - 0.5) * 0.9,
+      (Math.random() - 0.5) * 0.9, 2.2 + Math.random() * 1.6, (Math.random() - 0.5) * 0.9,
+      ph.dead ? (0.95 + Math.random() * 0.5) : 0.65,
+      ph.dead ? 3.2 : 2.2,
+      0.85,
+      { drag: 0.5 }
+    );
     if (k < 0.08 || ph.dead) {
-      emit(fireMat, hx + (Math.random() - 0.5) * 0.8, 0.95 + Math.random() * 0.3, hz + (Math.random() - 0.5) * 0.8, 0, 1.6, 0, 0.55 + Math.random() * 0.5, 0.35, 0.4);
+      // Roaring turbulent hood + cabin flames + rising glowing orange ember sparks!
+      emit(fireMat,
+        hx + (Math.random() - 0.5) * 1.1, 0.92 + Math.random() * 0.45, hz + (Math.random() - 0.5) * 1.1,
+        (Math.random() - 0.5) * 0.7, 2.2 + Math.random() * 1.4, (Math.random() - 0.5) * 0.7,
+        (ph.dead ? 0.95 : 0.6) + Math.random() * 0.65,
+        0.38 + Math.random() * 0.22,
+        0.55
+      );
+      if (ph.dead && Math.random() < 0.55) {
+        emit(sparkMat,
+          hx + (Math.random() - 0.5) * 1.2, 1.05 + Math.random() * 0.4, hz + (Math.random() - 0.5) * 1.2,
+          (Math.random() - 0.5) * 2.4, 3.2 + Math.random() * 2.8, (Math.random() - 0.5) * 2.4,
+          0.14 + Math.random() * 0.14,
+          0.65 + Math.random() * 0.55,
+          -0.35,
+          { drag: 0.6, grav: 2.5 }
+        );
+      }
       if (!ph.dead) { ph.burn += dt * 9; if (ph.burn > 6) explode(c); }
     }
   }
-  const smokeDark = new THREE.SpriteMaterial({ map: soft, color: 0x1b1a1b, transparent: true, depthWrite: false, opacity: 0.7 });
   function explode(c) {
     const ph = dress(c); if (ph.dead) return; ph.dead = true; ph.health = 0;
     const g = c.g, x = g.position.x, z = g.position.z;
-    ph.body.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && !isPlayerNode(o) && o.material && !o.material.transparent) o.material = burnt; });
+    // Immediately reveal real 3D car mesh (if traffic car was instanced in viFleetInst)
+    if (c._lodNode) c._lodNode.visible = true;
+    // Char ONLY visible real car body/trim/wheel meshes — NEVER touch c.hitBox or invisible/transparent/FX meshes!
+    ph.body.traverse(o => {
+      if (!o.isMesh || o.isSkinnedMesh || isPlayerNode(o)) return;
+      if (o === c.hitBox || !o.material || o.material.visible === false || o.material.transparent) return;
+      if (o.userData && (o.userData.__fx || o.userData.isHitBox)) return;
+      o.material = (o.name && /wheel|tire/i.test(o.name)) ? burntTireMat : burntBodyMat;
+    });
+    if (c.hitBox) c.hitBox.visible = false;
     c.nitroFlames && c.nitroFlames.forEach(f => (f.visible = false));
-    for (let i = 0; i < 26; i++) emit(fireMat, x, 1, z, (Math.random() - 0.5) * 12, Math.random() * 9, (Math.random() - 0.5) * 12, 1.2 + Math.random() * 1.8, 0.5 + Math.random() * 0.4, 1.5);
-    for (let i = 0; i < 18; i++) emit(smokeDark, x, 1.5, z, (Math.random() - 0.5) * 5, 2 + Math.random() * 4, (Math.random() - 0.5) * 5, 2, 3.5, 0.7);
-    c.vx += (Math.random() - 0.5) * 2; c.vz += (Math.random() - 0.5) * 2; ph.hv += 3.5;
-    const d = Math.hypot(x - cam.position.x, z - cam.position.z);
-    state.shake = Math.min(2, state.shake + 1.6 * Math.max(0, 1 - d / 60));
-    boom(Math.max(0, 1 - d / 120));
+    // Trigger full 3D Volumetric Fireball + Shockwave + Sparks + Black Smoke + Firelight + Boom!
+    triggerExplosion(x, g.position.y + 0.9, z, 9.5, { big: true });
+    // Mount continuous 3D Volumetric Roaring Flame Cluster over the wrecked hood & cabin!
+    attachWreckFire(c);
+    c.vx += (Math.random() - 0.5) * 3.5; c.vz += (Math.random() - 0.5) * 3.5; ph.hv += 4.2;
     // blast: pedestrians, the player, other cars
     for (const n of npcs) {
       if (n.dead) continue; const dx = n.g.position.x - x, dz = n.g.position.z - z, dd = Math.hypot(dx, dz);
@@ -641,8 +1248,12 @@
       if (car && car._ph && S.carState === 'driving') {
         const ph = car._ph, sp = specOf(car);
         const rev = car.spd < -0.4;
-        if (UI.carGear) UI.carGear.textContent = rev ? 'R' : Math.hypot(car.vx, car.vz) < 0.8 && lastThrot <= 0 ? 'N' : String(ph.gear);
-        if (UI.rpmFill) UI.rpmFill.style.width = clampN(ph.rpm / sp.red * 100, 8, 100).toFixed(0) + '%';
+        { // Round-2 lossless: dirty-check DOM writes (values identical, writes only on change)
+          const gv = rev ? 'R' : Math.hypot(car.vx, car.vz) < 0.8 && lastThrot <= 0 ? 'N' : String(ph.gear);
+          if (UI.carGear && UI.carGear._v !== gv) { UI.carGear._v = gv; UI.carGear.textContent = gv; }
+          const rv = clampN(ph.rpm / sp.red * 100, 8, 100).toFixed(0) + '%';
+          if (UI.rpmFill && UI.rpmFill._v !== rv) { UI.rpmFill._v = rv; UI.rpmFill.style.width = rv; }
+        }
         state.health = ph.health / sp.health;
         const brkH = Boolean(keys.KeyS || keys.ArrowDown), gasH = Boolean(keys.KeyW || keys.ArrowUp);
         lastThrot = brkH ? -1 : (gasH ? 1 : 0);
@@ -699,5 +1310,5 @@
   // silence the old random screech bursts; the continuous squeal replaces them
   try { if (typeof SFX !== 'undefined') SFX.screech = () => {}; } catch (e) {}
 
-  window.__viDrive = { step, simulate, dress, SPEC, damage, explode, emit, smokeMat, smokeDark, fireMat, tyreMat, boom, state, settings, specOf, wreckTraffic };
+  window.__viDrive = { step, simulate, dress, SPEC, damage, explode, triggerExplosion, emit, smokeMat, smokeDark, fireMat, sparkMat, tyreMat, boom, state, settings, specOf, wreckTraffic };
 })();

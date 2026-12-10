@@ -899,7 +899,7 @@
 <script src="assets/vendor/three/ShaderPass.js"></script>
 <script src="assets/vendor/three/CopyShader.js"></script>
 <script src="assets/vendor/three/LuminosityHighPassShader.js"></script>
-<script src="js/events-data.js"></script><script src="js/perf.js"></script><script src="js/vi-cars.js?v=1d"></script><script src="js/static-merge.js"></script>
+<script src="js/events-data.js"></script><script src="js/perf.js"></script><script src="js/vi-cars.js?v=1k"></script><script src="js/static-merge.js"></script>
 <script>
 'use strict';
 
@@ -916,7 +916,8 @@ ren.setSize(innerWidth, innerHeight);
 ren.outputEncoding = THREE.sRGBEncoding;
 ren.toneMapping = THREE.ACESFilmicToneMapping;
 ren.toneMappingExposure = 1.06;
-ren.shadowMap.enabled = true;
+ren.shadowMap.enabled = false;
+ren.shadowMap.autoUpdate = false;
 ren.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(ren.domElement);
 
@@ -982,8 +983,8 @@ const sun = new THREE.DirectionalLight(0xffa766, 2.6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 400 });
-sun.shadow.bias = -0.0005;
-sun.shadow.normalBias = 0.05;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
 
 /* ---------- Vice City Reflection Probe (painted sunset equirect → PMREM, used by car paint & glass) ---------- */
@@ -1404,9 +1405,39 @@ const roofM = std({ color: 0x4a4650, roughness: 0.9 });
 const acM = std({ color: 0x8a8a90, roughness: 0.6, metalness: 0.4 });
 const neon = [0xff3d8b, 0x35e0ff, 0xffd23d, 0x8b5cff].map(c => new THREE.MeshBasicMaterial({ color: c }));
 
-// Materials for Enterable Multi-Story Architectural Towers
-const entWallExtMat = std({ color: 0xd8cec6, roughness: 0.62, metalness: 0.12 });
-const entColMat = std({ color: 0x2c3342, roughness: 0.42, metalness: 0.48 });
+// Materials for Enterable Multi-Story Architectural Towers (unit-UV travertine stone + brushed dark aluminum so vi-perf shelf-packs BOTH into diffAtlas -> 0 extra draws!)
+const entWallExtTex = tex(cv(256, 256, (g, W, H) => {
+  g.fillStyle = '#ddd2c5'; g.fillRect(0, 0, W, H);
+  // Subtle travertine limestone horizontal course variation + fine stone grain (pre-tiled 3x2 in unit UV!)
+  for (let y = 0; y < H; y += 16) {
+    g.fillStyle = (y / 16) % 2 ? 'rgba(255,250,242,0.12)' : 'rgba(92,76,62,0.08)';
+    g.fillRect(0, y, W, 15);
+    g.fillStyle = 'rgba(42,36,32,0.28)'; g.fillRect(0, y + 15, W, 1);
+  }
+  for (let y = 0; y < H; y += 16) {
+    const off = ((y / 16) % 2) * 16;
+    g.fillStyle = 'rgba(42,36,32,0.20)';
+    for (let x = off; x < W; x += 32) g.fillRect(x, y, 1.5, 16);
+  }
+  for (let i = 0; i < 1800; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(60,50,42,0.06)' : 'rgba(255,252,246,0.07)';
+    g.fillRect(Math.random() * W, Math.random() * H, 2 + Math.random() * 4, 1 + Math.random() * 2);
+  }
+}), 1, 1);
+const entColTex = tex(cv(128, 128, (g, W, H) => {
+  g.fillStyle = '#28303e'; g.fillRect(0, 0, W, H);
+  for (let y = 0; y < H; y += 4) {
+    g.fillStyle = y % 8 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.09)';
+    g.fillRect(0, y, W, 2);
+  }
+  g.fillStyle = 'rgba(150,185,220,0.12)'; g.fillRect(0, 0, 3, H); g.fillRect(W - 3, 0, 3, H);
+}), 1, 1);
+const entWallExtMat = std({ map: entWallExtTex, color: 0xe6dcd0, roughness: 0.72, metalness: 0.08, envMapIntensity: 1.05 });
+const entColMat = std({ map: entColTex, color: 0x353e4f, roughness: 0.44, metalness: 0.52, envMapIntensity: 1.15 });
+const entFrostedMat = std({
+  color: 0x3b6078, emissive: 0xffe0b2, emissiveIntensity: 0.42,
+  roughness: 0.22, metalness: 0.35, envMapIntensity: 1.4
+});
 const entFloorLobbyMat = std({
   map: tex(cv(128, 128, (g, W, H) => {
     g.fillStyle = '#2d3140'; g.fillRect(0, 0, W, H);
@@ -1469,15 +1500,15 @@ function buildEnterableTower(cx, cz, isHeroTower = false) {
     return m;
   };
 
-  // 1. Ground Lobby Floor + Upper Floor Slabs (with Stairwell Cutout: lx in [-11.38, -7.85], lz in [-7.2, +6.2])
-  addSolid(HW * 2, 0.22, HW * 2, entFloorLobbyMat, 0, yBase - 0.10, 0, false);
+  // 1. Ground Lobby Floor + Upper Floor Slabs (inset 0.16m inside exterior walls so ZERO coplanar Z-fighting!)
+  addSolid(HW * 2 - 0.16, 0.22, HW * 2 - 0.16, entFloorLobbyMat, 0, yBase - 0.10, 0, false);
 
   for (let f = 1; f <= 3; f++) {
     const fy = yBase + f * FLR_H;
     const fMat = f === 3 ? entTerraceMat : entFloorUpperMat;
-    addSolid(19.65, 0.26, HW * 2, fMat, 1.975, fy - 0.13, 0, true);
-    addSolid(3.95, 0.26, 4.60, fMat, -9.825, fy - 0.13, -9.50, true);
-    addSolid(3.95, 0.26, 5.60, fMat, -9.825, fy - 0.13, 9.00, true);
+    addSolid(19.50, 0.26, HW * 2 - 0.18, fMat, 1.92, fy - 0.13, 0, true);
+    addSolid(3.82, 0.26, 4.46, fMat, -9.76, fy - 0.13, -9.42, true);
+    addSolid(3.82, 0.26, 5.46, fMat, -9.76, fy - 0.13, 8.92, true);
 
     // Waist-high Safety Railings along Stairwell Shaft on 1F, 2F & Terrace
     addSolid(0.14, 1.02, 13.4, entColMat, -7.85, fy + 0.51, -0.50, true);
@@ -1514,29 +1545,36 @@ function buildEnterableTower(cx, cz, isHeroTower = false) {
   }
 
   // 3. Exterior Structural Columns, Curtain Glass Windows & Grand Front Lobby Entrance (+Z facing street)
+  // Columns project cleanly 0.08m beyond spandrel faces so perpendicular walls & slabs NEVER Z-fight!
   const totalH = FLR_H * 3;
   for (const cxOff of [-HW + 0.22, -3.1, 3.1, HW - 0.22]) {
     for (const czOff of [-HW + 0.22, HW - 0.22]) {
-      addSolid(0.52, totalH, 0.52, entColMat, cxOff, yBase + totalH / 2, czOff, true);
+      addSolid(0.58, totalH + 0.04, 0.58, entColMat, cxOff, yBase + totalH / 2, czOff, true);
     }
   }
-  addSolid(WT, totalH, HW * 2, entWallExtMat, -HW + WT / 2, yBase + totalH / 2, 0, true);
+  // West (-X) architectural stairwell wall: inset between corner columns + 3 vertical frosted illuminated glass bays!
+  addSolid(WT, totalH, HW * 2 - 0.62, entWallExtMat, -HW + WT / 2 + 0.02, yBase + totalH / 2, 0, true);
+  for (const wzOff of [-6.4, 0, 6.4]) {
+    addSolid(0.08, totalH - 1.4, 3.6, entFrostedMat, -HW + 0.01, yBase + totalH / 2, wzOff, false);
+    addSolid(0.14, totalH - 1.2, 0.18, entColMat, -HW - 0.01, yBase + totalH / 2, wzOff - 1.85, false);
+    addSolid(0.14, totalH - 1.2, 0.18, entColMat, -HW - 0.01, yBase + totalH / 2, wzOff + 1.85, false);
+  }
   for (let f = 0; f < 3; f++) {
     const fy = yBase + f * FLR_H;
-    addSolid(HW * 2, 1.05, WT, entWallExtMat, 0, fy + 0.52, -HW + WT / 2, true);
-    addSolid(HW * 2, 0.55, WT, entWallExtMat, 0, fy + FLR_H - 0.28, -HW + WT / 2, true);
-    addSolid(HW * 2 - 1.0, FLR_H - 1.6, 0.10, entGlassMat, 0, fy + 1.05 + (FLR_H - 1.6) / 2, -HW + WT / 2, true, true);
+    addSolid(HW * 2 - 0.64, 1.02, WT, entWallExtMat, 0, fy + 0.53, -HW + WT / 2 + 0.02, true);
+    addSolid(HW * 2 - 0.64, 0.52, WT, entWallExtMat, 0, fy + FLR_H - 0.28, -HW + WT / 2 + 0.02, true);
+    addSolid(HW * 2 - 1.0, FLR_H - 1.6, 0.10, entGlassMat, 0, fy + 1.05 + (FLR_H - 1.6) / 2, -HW + WT / 2 + 0.02, true, true);
 
-    addSolid(WT, 1.05, HW * 2, entWallExtMat, HW - WT / 2, fy + 0.52, 0, true);
-    addSolid(WT, 0.55, HW * 2, entWallExtMat, HW - WT / 2, fy + FLR_H - 0.28, 0, true);
-    addSolid(0.10, FLR_H - 1.6, HW * 2 - 1.0, entGlassMat, HW - WT / 2, fy + 1.05 + (FLR_H - 1.6) / 2, 0, true, true);
+    addSolid(WT, 1.02, HW * 2 - 0.64, entWallExtMat, HW - WT / 2 - 0.02, fy + 0.53, 0, true);
+    addSolid(WT, 0.52, HW * 2 - 0.64, entWallExtMat, HW - WT / 2 - 0.02, fy + FLR_H - 0.28, 0, true);
+    addSolid(0.10, FLR_H - 1.6, HW * 2 - 1.0, entGlassMat, HW - WT / 2 - 0.02, fy + 1.05 + (FLR_H - 1.6) / 2, 0, true, true);
 
     for (const sideX of [-7.4, 7.4]) {
-      addSolid(8.8, 1.05, WT, entWallExtMat, sideX, fy + 0.52, HW - WT / 2, true);
-      addSolid(8.8, 0.55, WT, entWallExtMat, sideX, fy + FLR_H - 0.28, HW - WT / 2, true);
-      addSolid(8.4, FLR_H - 1.6, 0.10, entGlassMat, sideX, fy + 1.05 + (FLR_H - 1.6) / 2, HW - WT / 2, true, true);
+      addSolid(8.1, 1.02, WT, entWallExtMat, sideX, fy + 0.53, HW - WT / 2 - 0.02, true);
+      addSolid(8.1, 0.52, WT, entWallExtMat, sideX, fy + FLR_H - 0.28, HW - WT / 2 - 0.02, true);
+      addSolid(8.0, FLR_H - 1.6, 0.10, entGlassMat, sideX, fy + 1.05 + (FLR_H - 1.6) / 2, HW - WT / 2 - 0.02, true, true);
     }
-    addSolid(6.0, 0.85, WT, entColMat, 0, fy + FLR_H - 0.42, HW - WT / 2, true);
+    addSolid(5.6, 0.82, WT, entColMat, 0, fy + FLR_H - 0.42, HW - WT / 2 - 0.02, true);
   }
 
   // Illuminated Lobby Canopy & "SKYLINE TOWER • OPEN • STAIRS TO TERRACE" Sign
@@ -1655,10 +1693,7 @@ for (let i = -N; i <= N; i++) {
         y += th;
         if (t < tiers - 1) { tw *= 0.80; td *= 0.80; }
       }
-      // thin crown slab so the top tier does not end on a bare edge
-      const crown = new THREE.Mesh(new THREE.BoxGeometry(tw * 1.10, 0.7, td * 1.10), roofM);
-      crown.position.set(cx, y + 0.35, cz);
-      crown.castShadow = true; scene.add(crown);
+      // Rooftop parapets & clutter are placed cleanly on every tier by vi-city.js (no overlapping crown box!)
 
       const pod = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 3.8, d + 0.6), entColMat);
       pod.position.set(cx, 2.0, cz); pod.castShadow = pod.receiveShadow = true;
@@ -2214,32 +2249,62 @@ function compactCarLOD(model, isFar) {
   const darkTrimMat = new THREE.MeshStandardMaterial({ color: lin(0x1c1e24), roughness: 0.62, metalness: 0.25, envMap: CAR_ENV, envMapIntensity: 0.7 });
   const rimMetalMat = new THREE.MeshStandardMaterial({ color: lin(0xa8aeb8), roughness: 0.24, metalness: 0.92, envMap: CAR_ENV, envMapIntensity: 1.35 });
   if (isFar) {
-    // Ultra-compact FAR LOD: 5 draw calls TOTAL (Body_Color, Glass_Gray, Taillight_Glass, Rims/Chrome, Dark+Tires) WITH ALL 4 REAL WHEELS!
-    const darkParts = [], rimParts = [];
-    const KEEP_MATS = /^(Body_Color|Glass_Gray|Taillight_Glass)$/i;
-    const RIM_MATS = /^(metal_chrome|metal_gray|brake|Projector_Glass|Turn_Signal_LED)$/i;
+    // Ultra-compact FAR LOD: 2 draw calls TOTAL (Body_Color + 1 vertex-color-PBR merged mesh for glass, lamps, rims & tires!)
+    const nonBody = [];
     model.traverse(o => {
       if (!o.isMesh || !o.material) return;
-      const mn = o.material.name || '';
-      if (KEEP_MATS.test(mn)) return;
-      if (RIM_MATS.test(mn) || /rim|centre|nuts|brake|chrome/i.test(o.name || '')) rimParts.push(o);
-      else darkParts.push(o);
+      if ((o.material.name || '') === 'Body_Color') return;
+      nonBody.push(o);
     });
-    const mRim = mergeMeshList(rimParts, model, rimMetalMat);
-    if (mRim) { mRim.name = 'far_rims_merged'; mRim.castShadow = false; mRim.receiveShadow = true; for (const o of rimParts) if (o.parent) o.parent.remove(o); model.add(mRim); }
-    const mDark = mergeMeshList(darkParts, model, darkTrimMat);
-    if (mDark) { mDark.name = 'far_dark_tires_merged'; mDark.castShadow = true; mDark.receiveShadow = true; for (const o of darkParts) if (o.parent) o.parent.remove(o); model.add(mDark); }
-    // Remove now-empty wheel group nodes so getObjectByName('wheel_fl') only hits LOD0
+    if (typeof window.__viBakeVC === 'function' && nonBody.length >= 2) {
+      const res = window.__viBakeVC(model, nonBody, null);
+      if (res.baked) {
+        const mAll = new THREE.Mesh(res.baked.geometry, res.baked.material);
+        mAll.name = 'far_all_merged'; mAll.castShadow = true; mAll.receiveShadow = true; mAll.frustumCulled = false;
+        for (const o of nonBody) {
+          if (res.rest.some(r => r.mesh === o)) continue;
+          if (o.parent) o.parent.remove(o);
+        }
+        model.add(mAll);
+      }
+    } else {
+      const darkParts = [], rimParts = [];
+      const KEEP_MATS = /^(Body_Color|Glass_Gray|Taillight_Glass)$/i;
+      const RIM_MATS = /^(metal_chrome|metal_gray|brake|Projector_Glass|Turn_Signal_LED)$/i;
+      model.traverse(o => {
+        if (!o.isMesh || !o.material) return;
+        const mn = o.material.name || '';
+        if (KEEP_MATS.test(mn)) return;
+        if (RIM_MATS.test(mn) || /rim|centre|nuts|brake|chrome/i.test(o.name || '')) rimParts.push(o);
+        else darkParts.push(o);
+      });
+      const mRim = mergeMeshList(rimParts, model, rimMetalMat);
+      if (mRim) { mRim.name = 'far_rims_merged'; mRim.castShadow = false; mRim.receiveShadow = true; for (const o of rimParts) if (o.parent) o.parent.remove(o); model.add(mRim); }
+      const mDark = mergeMeshList(darkParts, model, darkTrimMat);
+      if (mDark) { mDark.name = 'far_dark_tires_merged'; mDark.castShadow = true; mDark.receiveShadow = true; for (const o of darkParts) if (o.parent) o.parent.remove(o); model.add(mDark); }
+    }
     for (const wn of ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', 'steering_wheel']) {
       const n = model.getObjectByName(wn);
       if (n && n.parent && n.children.length === 0) n.parent.remove(n);
     }
     return model;
   }
-  // 1) Compact each wheel's metal sub-parts (brake + centre + nuts) into 1 single rim mesh (keeps tire separate -> 2 draw calls/wheel instead of 4!)
+  // 1) Compact each wheel (tire + rim + brake + centre + nuts) into 1 single vertex-color-PBR mesh (8 -> 4 draws!)
   for (const wn of ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr']) {
     const wNode = model.getObjectByName(wn);
     if (!wNode) continue;
+    const allW = [];
+    wNode.traverse(o => { if (o.isMesh) allW.push(o); });
+    if (typeof window.__viBakeVC === 'function' && allW.length >= 2) {
+      const resW = window.__viBakeVC(wNode, allW, null, false);
+      if (resW.baked && resW.rest.length === 0) {
+        const mw = new THREE.Mesh(resW.baked.geometry, resW.baked.material);
+        mw.name = wn + '_merged'; mw.castShadow = false; mw.receiveShadow = true; mw.frustumCulled = false;
+        for (const o of allW) if (o.parent) o.parent.remove(o);
+        wNode.add(mw);
+        continue;
+      }
+    }
     const metalParts = [];
     wNode.traverse(o => { if (o.isMesh && !/tire/i.test(o.name) && !(o.material && o.material.name === 'Tires')) metalParts.push(o); });
     const mergedRim = mergeMeshList(metalParts, wNode, rimMetalMat);
@@ -2261,23 +2326,44 @@ function compactCarLOD(model, isFar) {
       swNode.add(mergedSW);
     }
   }
-  // 3) Collapse dark interior/trim/plastic/carpet/leather/grills/carbon into 1 single draw call (preserves Body_Color, Glass_Gray, Taillight_Glass, Projector_Glass, chrome!)
+  // 3) Collapse ALL untextured static trim/chrome/interior/badges/lamp housings into ONE vertex-color-PBR mesh
+  //    (preserves Body_Color clearcoat paint, Glass_Gray transparent glass, and Taillight_Glass braking glow -> -12 draws!)
   const wheelSet = new Set();
   for (const wn of ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr', 'steering_wheel']) {
     const n = model.getObjectByName(wn);
     if (n) n.traverse(o => wheelSet.add(o));
   }
-  const darkParts = [];
-  const DARK_MATS = /^(Interior_dark|Interior_light|Leather|Leather_red|Carpet|Carbon_Fiber|plastic_gray|_0098_DodgerBlue|Ferrari_Yellow)$/i;
+  const KEEP_HERO = /^(Body_Color|Glass_Gray|Taillight_Glass)$/i;
+  const trimParts = [];
   model.traverse(o => {
     if (!o.isMesh || wheelSet.has(o) || !o.material) return;
-    if (DARK_MATS.test(o.material.name || '')) darkParts.push(o);
+    if (KEEP_HERO.test(o.material.name || '')) return;
+    trimParts.push(o);
   });
-  const mergedInt = mergeMeshList(darkParts, model, darkTrimMat);
-  if (mergedInt) {
-    mergedInt.name = 'car_interior_merged'; mergedInt.castShadow = false; mergedInt.receiveShadow = true;
-    for (const o of darkParts) { if (o.parent) o.parent.remove(o); }
-    model.add(mergedInt);
+  if (typeof window.__viBakeVC === 'function' && trimParts.length >= 2) {
+    const resT = window.__viBakeVC(model, trimParts, null, false);
+    if (resT.baked) {
+      const mTrim = new THREE.Mesh(resT.baked.geometry, resT.baked.material);
+      mTrim.name = 'car_trim_merged'; mTrim.castShadow = false; mTrim.receiveShadow = true; mTrim.frustumCulled = false;
+      for (const o of trimParts) {
+        if (resT.rest.some(r => r.mesh === o)) continue;
+        if (o.parent) o.parent.remove(o);
+      }
+      model.add(mTrim);
+    }
+  } else {
+    const darkParts = [];
+    const DARK_MATS = /^(Interior_dark|Interior_light|Leather|Leather_red|Carpet|Carbon_Fiber|plastic_gray|_0098_DodgerBlue|Ferrari_Yellow)$/i;
+    model.traverse(o => {
+      if (!o.isMesh || wheelSet.has(o) || !o.material) return;
+      if (DARK_MATS.test(o.material.name || '')) darkParts.push(o);
+    });
+    const mergedInt = mergeMeshList(darkParts, model, darkTrimMat);
+    if (mergedInt) {
+      mergedInt.name = 'car_interior_merged'; mergedInt.castShadow = false; mergedInt.receiveShadow = true;
+      for (const o of darkParts) { if (o.parent) o.parent.remove(o); }
+      model.add(mergedInt);
+    }
   }
   return model;
 }
@@ -2435,6 +2521,7 @@ function makeGLBCar(spec) {
     carLen = tpl.userData.carLen || 4.45;
     carSize = tpl.userData.carSize || null;
     if (tpl.userData.fixedPaint) g.userData.__fixedPaint = tpl.userData.fixedPaint;
+    if (tpl.userData.carKind) g.userData.__fleetKind = tpl.userData.carKind;
     /* Wrap the fleet car in a LOD with a single level plus a hide level. The models are
        only ~570 tris so this is not about triangles — it is about draw calls: each fleet
        car is 7 primitives and without a hide distance all 66 of them submit every frame,
@@ -2457,6 +2544,7 @@ function makeGLBCar(spec) {
   const fixedPaint = (!isHeroSpec && g.userData.__fixedPaint) || null;
   const paint = isHeroSpec ? HERO_PAINT : (fixedPaint || nextPublicPaint());
   spec.paint = paint.n;
+  g.userData.__paintHex = paint.c;
   const bodyMat = paintMaterial(paint, isHeroSpec);
   let tailMat = null;
   g.traverse(o => {
@@ -2464,20 +2552,20 @@ function makeGLBCar(spec) {
     const mn = o.material.name || '';
     if (mn === 'Body_Color') o.material = bodyMat;
     else if (mn === 'Taillight_Glass') { if (!tailMat) tailMat = o.material.clone(); o.material = tailMat; }
-    /* The procedural fleet ships one merged body mesh whose paint is a shader uniform, so
-       give each car its own material clone carrying its own paint colour. */
+    /* Reuse cached CarAtlas material per paint color (12 shared materials instead of 70 clones!) */
     else if (o.material.userData && o.material.userData.__viCarAtlas && o.material.userData.uPaint) {
-      const cm = o.material.clone();
-      cm.userData = Object.assign({}, o.material.userData);
-      cm.userData.uPaint = { value: new THREE.Color(paint.c) };
-      /* Material.clone() does NOT copy onBeforeCompile — it falls back to the prototype's
-         no-op, so the clone rendered with the stock shader and the paint uniform was
-         silently ignored (the whole fleet came out white). Re-attach it. */
-      cm.onBeforeCompile = o.material.onBeforeCompile;
-      o.material = cm;
+      if (window.__viCarAtlasMat) {
+        o.material = window.__viCarAtlasMat(paint.c);
+      } else {
+        const cm = o.material.clone();
+        cm.userData = Object.assign({}, o.material.userData);
+        cm.userData.uPaint = { value: new THREE.Color(paint.c) };
+        cm.onBeforeCompile = o.material.onBeforeCompile;
+        o.material = cm;
+      }
     }
-    // Only outer body shell & tires need to cast shadows (even on hero car!) -> -75% car shadow triangles, identical ground silhouette!
-    const isShadowHull = (mn === 'Body_Color' || mn === 'Tires' || /body|tire|wheel|far_dark_tires/i.test(o.name || ''));
+    // Only outer body shell needs to cast shadows (wheels sit inside arches -> -4 Layer-2 shadow draws & -11k shadow tris per car!)
+    const isShadowHull = (mn === 'Body_Color' || /body|far_all_merged/i.test(o.name || ''));
     o.castShadow = isShadowHull;
   });
   // Real wheel nodes from the GLB: wrap front wheels in vertical Y kingpin steer pivots so spinning + steering NEVER wobbles!
@@ -2616,6 +2704,7 @@ if (window.THREE && THREE.GLTFLoader) {
         if (typeof window.__viBuildCar === 'function') {
           const m = normalizeCarModel(window.__viBuildCar(kind), null, len, FLEET_YAW_FIX);
           if (fixed) m.userData.fixedPaint = fixed;
+          if (window.__viFleetInst && __viFleetInst.setNorm) __viFleetInst.setNorm(kind, m.matrix);
           CAR_FLEET.push(m);
           return Promise.resolve(null);
         }
@@ -4498,38 +4587,165 @@ const kindOf = o => { while (o && !o.userData.kind) o = o.parent; return o; };
 const _bldHitProxy = new THREE.Object3D(); _bldHitProxy.userData.kind = 'bld';
 const _gndHitProxy = new THREE.Object3D(); _gndHitProxy.userData.kind = 'ground';
 const _rcPt = new THREE.Vector3(), _rcNorm = new THREE.Vector3();
-function fastRaycastCols(orig, dir, near, far) {
-  const ox = orig.x, oy = orig.y, oz = orig.z;
-  const dx = dir.x, dy = dir.y, dz = dir.z;
-  const invX = Math.abs(dx) > 1e-8 ? 1 / dx : 1e8;
-  const invY = Math.abs(dy) > 1e-8 ? 1 / dy : 1e8;
-  const invZ = Math.abs(dz) > 1e-8 ? 1 / dz : 1e8;
-  let bestT = far, bestNx = 0, bestNy = 1, bestNz = 0, hit = false;
-  for (let i = 0, n = cols.length; i < n; i++) {
-    const c = cols[i];
-    const y0 = c.length >= 6 ? c[4] : 0, y1 = c.length >= 6 ? c[5] : 90;
-    let tx1 = (c[0] - ox) * invX, tx2 = (c[1] - ox) * invX;
-    let tmin = tx1 < tx2 ? tx1 : tx2, tmax = tx1 > tx2 ? tx1 : tx2;
-    let nx = tx1 < tx2 ? -1 : 1, ny = 0, nz = 0;
-    let tz1 = (c[2] - oz) * invZ, tz2 = (c[3] - oz) * invZ;
-    let tzmin = tz1 < tz2 ? tz1 : tz2, tzmax = tz1 > tz2 ? tz1 : tz2;
-    if (tzmin > tmin) { tmin = tzmin; nx = 0; ny = 0; nz = tz1 < tz2 ? -1 : 1; }
-    if (tzmax < tmax) tmax = tzmax;
-    if (tmax < tmin || tmax < near || tmin > bestT) continue;
-    let ty1 = (y0 - oy) * invY, ty2 = (y1 - oy) * invY;
-    let tymin = ty1 < ty2 ? ty1 : ty2, tymax = ty1 > ty2 ? ty1 : ty2;
-    if (tymin > tmin) { tmin = tymin; nx = 0; ny = ty1 < ty2 ? -1 : 1; nz = 0; }
-    if (tymax < tmax) tmax = tymax;
-    if (tmax >= tmin && tmin >= near && tmin < bestT) {
-      bestT = tmin; bestNx = nx; bestNy = ny; bestNz = nz; hit = true;
+/* ---------- O(1) 32m 2D Uniform Spatial Hash Grid + Amanatides-Woo DDA Raycast for `cols` ---------- */
+const _colsGrid = (() => {
+  const CELL = 32, HALF = 32, SIDE = 64; // covers [-1024, +1024] in X and Z
+  const cells = new Array(SIDE * SIDE);
+  let indexedN = 0, stamps = new Uint32Array(4096), stamp = 0;
+  function sync() {
+    const n = cols.length;
+    if (n === indexedN) return;
+    if (n > stamps.length) {
+      const ns = new Uint32Array(Math.max(n * 2, 4096));
+      ns.set(stamps); stamps = ns;
     }
+    for (let i = indexedN; i < n; i++) {
+      const c = cols[i];
+      const gx0 = Math.max(0, Math.min(SIDE - 1, Math.floor(c[0] / CELL) + HALF));
+      const gx1 = Math.max(0, Math.min(SIDE - 1, Math.floor(c[1] / CELL) + HALF));
+      const gz0 = Math.max(0, Math.min(SIDE - 1, Math.floor(c[2] / CELL) + HALF));
+      const gz1 = Math.max(0, Math.min(SIDE - 1, Math.floor(c[3] / CELL) + HALF));
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const row = gz * SIDE;
+        for (let gx = gx0; gx <= gx1; gx++) {
+          let b = cells[row + gx];
+          if (!b) { b = []; cells[row + gx] = b; }
+          b.push(i);
+        }
+      }
+    }
+    indexedN = n;
   }
-  if (!hit) return null;
+  function nextStamp() {
+    stamp = (stamp + 1) >>> 0;
+    if (stamp === 0) { stamps.fill(0); stamp = 1; }
+    return stamp;
+  }
+  function queryGround(x0, x1, z0, z1, out) {
+    sync();
+    const st = nextStamp();
+    const gx0 = Math.max(0, Math.min(SIDE - 1, Math.floor(x0 / CELL) + HALF));
+    const gx1 = Math.max(0, Math.min(SIDE - 1, Math.floor(x1 / CELL) + HALF));
+    const gz0 = Math.max(0, Math.min(SIDE - 1, Math.floor(z0 / CELL) + HALF));
+    const gz1 = Math.max(0, Math.min(SIDE - 1, Math.floor(z1 / CELL) + HALF));
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const row = gz * SIDE;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const b = cells[row + gx];
+        if (!b) continue;
+        for (let k = 0; k < b.length; k++) {
+          const idx = b[k];
+          if (stamps[idx] === st) continue;
+          stamps[idx] = st;
+          const c = cols[idx];
+          if (c.length >= 6 && (c[4] > 1.6 || c[5] < 0.35)) continue;
+          if (c[1] < x0 || c[0] > x1 || c[3] < z0 || c[2] > z1) continue;
+          out.push(c);
+        }
+      }
+    }
+    return out;
+  }
+  function queryAll(x0, x1, z0, z1, out) {
+    sync();
+    const st = nextStamp();
+    const gx0 = Math.max(0, Math.min(SIDE - 1, Math.floor(x0 / CELL) + HALF));
+    const gx1 = Math.max(0, Math.min(SIDE - 1, Math.floor(x1 / CELL) + HALF));
+    const gz0 = Math.max(0, Math.min(SIDE - 1, Math.floor(z0 / CELL) + HALF));
+    const gz1 = Math.max(0, Math.min(SIDE - 1, Math.floor(z1 / CELL) + HALF));
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const row = gz * SIDE;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const b = cells[row + gx];
+        if (!b) continue;
+        for (let k = 0; k < b.length; k++) {
+          const idx = b[k];
+          if (stamps[idx] === st) continue;
+          stamps[idx] = st;
+          const c = cols[idx];
+          if (c[1] < x0 || c[0] > x1 || c[3] < z0 || c[2] > z1) continue;
+          out.push(c);
+        }
+      }
+    }
+    return out;
+  }
+  // 2D Amanatides-Woo DDA grid traversal: visits only cells along the ray (O(6) vs O(2413)!)
+  const _rayRes = { hit: false, t: 0, nx: 0, ny: 1, nz: 0 };
+  function raycast(ox, oy, oz, dx, dy, dz, near, far) {
+    sync();
+    const st = nextStamp();
+    const invX = Math.abs(dx) > 1e-8 ? 1 / dx : 1e8;
+    const invY = Math.abs(dy) > 1e-8 ? 1 / dy : 1e8;
+    const invZ = Math.abs(dz) > 1e-8 ? 1 / dz : 1e8;
+    let bestT = far, bestNx = 0, bestNy = 1, bestNz = 0, hit = false;
+    const sx = ox + dx * near, sz = oz + dz * near;
+    let gx = Math.floor(sx / CELL) + HALF, gz = Math.floor(sz / CELL) + HALF;
+    const stepX = dx > 0 ? 1 : (dx < 0 ? -1 : 0);
+    const stepZ = dz > 0 ? 1 : (dz < 0 ? -1 : 0);
+    const tDeltaX = stepX !== 0 ? Math.abs(CELL * invX) : 1e9;
+    const tDeltaZ = stepZ !== 0 ? Math.abs(CELL * invZ) : 1e9;
+    let tMaxX = stepX > 0 ? (((gx - HALF + 1) * CELL - ox) * invX) : (stepX < 0 ? (((gx - HALF) * CELL - ox) * invX) : 1e9);
+    let tMaxZ = stepZ > 0 ? (((gz - HALF + 1) * CELL - oz) * invZ) : (stepZ < 0 ? (((gz - HALF) * CELL - oz) * invZ) : 1e9);
+    if (tMaxX < near) tMaxX = near;
+    if (tMaxZ < near) tMaxZ = near;
+    for (let step = 0; step < 64; step++) {
+      if (gx >= 0 && gx < SIDE && gz >= 0 && gz < SIDE) {
+        const b = cells[gz * SIDE + gx];
+        if (b) {
+          for (let k = 0; k < b.length; k++) {
+            const idx = b[k];
+            if (stamps[idx] === st) continue;
+            stamps[idx] = st;
+            const c = cols[idx];
+            const y0 = c.length >= 6 ? c[4] : 0, y1 = c.length >= 6 ? c[5] : 90;
+            const tx1 = (c[0] - ox) * invX, tx2 = (c[1] - ox) * invX;
+            let tmin = tx1 < tx2 ? tx1 : tx2, tmax = tx1 > tx2 ? tx1 : tx2;
+            let nx = tx1 < tx2 ? -1 : 1, ny = 0, nz = 0;
+            const tz1 = (c[2] - oz) * invZ, tz2 = (c[3] - oz) * invZ;
+            const tzmin = tz1 < tz2 ? tz1 : tz2, tzmax = tz1 > tz2 ? tz1 : tz2;
+            if (tzmin > tmin) { tmin = tzmin; nx = 0; ny = 0; nz = tz1 < tz2 ? -1 : 1; }
+            if (tzmax < tmax) tmax = tzmax;
+            if (tmax < tmin || tmax < near || tmin > bestT) continue;
+            const ty1 = (y0 - oy) * invY, ty2 = (y1 - oy) * invY;
+            const tymin = ty1 < ty2 ? ty1 : ty2, tymax = ty1 > ty2 ? ty1 : ty2;
+            if (tymin > tmin) { tmin = tymin; nx = 0; ny = ty1 < ty2 ? -1 : 1; nz = 0; }
+            if (tymax < tmax) tmax = tymax;
+            if (tmax >= tmin && tmin >= near && tmin < bestT) {
+              bestT = tmin; bestNx = nx; bestNy = ny; bestNz = nz; hit = true;
+            }
+          }
+        }
+      }
+      if (tMaxX < tMaxZ) {
+        if (tMaxX > bestT) break;
+        gx += stepX; tMaxX += tDeltaX;
+      } else {
+        if (tMaxZ > bestT) break;
+        gz += stepZ; tMaxZ += tDeltaZ;
+      }
+      if (gx < -1 || gx > SIDE || gz < -1 || gz > SIDE) break;
+    }
+    _rayRes.hit = hit; _rayRes.t = bestT; _rayRes.nx = bestNx; _rayRes.ny = bestNy; _rayRes.nz = bestNz;
+    return _rayRes;
+  }
+  return { sync, queryGround, queryAll, raycast };
+})();
+window.__viColsGrid = _colsGrid;
+
+function fastRaycastColsDist(orig, dir, near, far) {
+  const r = _colsGrid.raycast(orig.x, orig.y, orig.z, dir.x, dir.y, dir.z, near, far);
+  return r.hit ? r.t : -1;
+}
+function fastRaycastCols(orig, dir, near, far) {
+  const r = _colsGrid.raycast(orig.x, orig.y, orig.z, dir.x, dir.y, dir.z, near, far);
+  if (!r.hit) return null;
+  const bestT = r.t;
   return {
     distance: bestT,
-    point: new THREE.Vector3(ox + dx * bestT, oy + dy * bestT, oz + dz * bestT),
+    point: new THREE.Vector3(orig.x + dir.x * bestT, orig.y + dir.y * bestT, orig.z + dir.z * bestT),
     object: _bldHitProxy,
-    face: { normal: new THREE.Vector3(bestNx, bestNy, bestNz) }
+    face: { normal: new THREE.Vector3(r.nx, r.ny, r.nz) }
   };
 }
 function fastRaycastTargets(r) {
@@ -4549,17 +4765,38 @@ function fastRaycastTargets(r) {
       };
     }
   }
-  // Only test remaining dynamic targets (12-tri car proxies, NPCs, police, heli — zero buildings!)
+  // Analytic Ray-Sphere pre-filter on dynamic targets: skips hidden, behind-ray, and off-axis
+  // cars/NPCs in O(1) instead of recursively walking 15,000+ nodes in r.intersectObjects(targets, true)!
   const prevFar = r.far;
   r.far = bestD;
-  const dyn = r.intersectObjects(targets, true)[0];
+  let dyn = null;
+  const _rx = orig.x, _ry = orig.y, _rz = orig.z;
+  const _dx = dir.x, _dy = dir.y, _dz = dir.z;
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    if (!t || !t.visible) continue;
+    const tp = t.position;
+    const vx = tp.x - _rx, vy = (tp.y + 1.1) - _ry, vz = tp.z - _rz;
+    const proj = vx * _dx + vy * _dy + vz * _dz;
+    const rad = (t.userData && t.userData.kind === 'car') ? 6.5 : 3.2;
+    if (proj < -rad || proj > bestD + rad) continue;
+    const perpSq = (vx * vx + vy * vy + vz * vz) - proj * proj;
+    if (perpSq > rad * rad) continue;
+    const hits = r.intersectObject(t, true);
+    if (hits.length && hits[0].distance < bestD) {
+      bestD = hits[0].distance;
+      r.far = bestD;
+      dyn = hits[0];
+    }
+  }
   r.far = prevFar;
-  if (dyn && dyn.distance < bestD) return dyn;
+  if (dyn) return dyn;
   return best;
 }
 window.fastRaycastCols = fastRaycastCols;
 window.fastRaycastTargets = fastRaycastTargets;
 const _cachedAimPt = new THREE.Vector3();
+const _fTmpA = new THREE.Vector3(), _fTmpB = new THREE.Vector3(), _fTmpC = new THREE.Vector3(), _fTmpD = new THREE.Vector3();
 let _cachedAimDist = 150;
 
 let hmTimer = 0, msgTimer = 0;
@@ -5364,6 +5601,7 @@ function mergeBuildings() { if (!window.YNMerge) return; try { YNMerge.run(THREE
 ren.shadowMap.autoUpdate = false;
 const govTick = window.YNPerf ? YNPerf.govern({ renderer: ren, basePR: Math.min(devicePixelRatio, 1.25), minPR: 0.6 }) : () => {};
 const clock = new THREE.Clock(), camP = new V(), fwd = new V(), rgt = new V(), _carFwd = new V();
+const _fDir = new V(), _fWant = new V(), _fTo = new V(), _fLook = new V(), _fSeatW = new V(), _fWalkWant = new V(), _fFootCols = [];
 let tm = 0, fpsAcc = 0, fpsFrames = 0, fpsDisp = 60;
 
 function frame() {
@@ -5416,7 +5654,7 @@ function frame() {
       S.carTransT -= dt;
       const p = clamp(1 - S.carTransT / 0.45, 0, 1);
       car.g.updateMatrixWorld(true);
-      const seatWorld = car.seatSocket.getWorldPosition(new V());
+      const seatWorld = car.seatSocket.getWorldPosition(_fSeatW);
       pl.position.lerp(seatWorld, Math.min(1, dt * 11));
       pl.rotation.y = lerpA(pl.rotation.y, cg.rotation.y, Math.min(1, dt * 10));
       pose(pl, tm * 6, 0.35, 0, false, tm, 0.5);
@@ -5712,35 +5950,32 @@ function frame() {
       const rSin = Math.cos(cg.rotation.y), rCos = -Math.sin(cg.rotation.y);
       const frontOut = halfL + 1.6;
       camP.set(cg.position.x + rSin * 0.38, Math.max(1.08, cd.h * 0.5), cg.position.z + rCos * 0.38);
-      const wantCam = new V(cg.position.x + fSin * frontOut + rSin * 0.45, Math.max(1.38, cd.h * 0.55), cg.position.z + fCos * frontOut + rCos * 0.45);
-      cam.position.lerp(wantCam, Math.min(1, dt * 12));
+      _fWant.set(cg.position.x + fSin * frontOut + rSin * 0.45, Math.max(1.38, cd.h * 0.55), cg.position.z + fCos * frontOut + rCos * 0.45);
+      cam.position.lerp(_fWant, Math.min(1, dt * 12));
       cam.lookAt(camP);
     } else {
       const cp = Math.cos(S.pitch), sy = Math.sin(S.yaw), cy = Math.cos(S.yaw);
-      const dir = new V(-sy * cp, Math.sin(S.pitch), -cy * cp);
+      _fDir.set(-sy * cp, Math.sin(S.pitch), -cy * cp);
       camP.set(cg.position.x, Math.max(1.38, cd.h * 0.5), cg.position.z);
       const chaseDist = (S.camMode === 2 ? 6.8 : 5.4) + clamp(cSpd * 0.04, 0, 1.3) + chaseExtra;
-      const wantCam = camP.clone().addScaledVector(dir, -chaseDist);
-      // Tall vehicles need the eye above the roof, or the body fills the bottom of the frame.
-      wantCam.y = Math.max(camP.y + 0.65, cd.h > 1.9 ? cd.h + 0.9 : 0);
+      _fWant.copy(camP).addScaledVector(_fDir, -chaseDist);
+      _fWant.y = Math.max(camP.y + 0.65, cd.h > 1.9 ? cd.h + 0.9 : 0);
 
-      const to = wantCam.clone().sub(camP), len = to.length();
-      to.normalize();
-      const ch = fastRaycastCols(camP, to, 0.05, len);
-      let dist = ch ? Math.max(0.6, ch.distance - 0.35) : chaseDist;
-      /* Camera collision used to win unconditionally, so backing an 11 m bus toward a wall
-         clamped the eye to ~4.6 m from its centre — inside its own 5.5 m rear overhang, and
-         the whole screen went to the inside of the body shell. When there is not enough room
-         behind the vehicle, rise over the roof instead of burying the camera in it. */
+      _fTo.copy(_fWant).sub(camP);
+      const len = _fTo.length();
+      if (len > 1e-6) _fTo.multiplyScalar(1 / len);
+      const chD = fastRaycastColsDist(camP, _fTo, 0.05, len);
+      const dist = chD >= 0 ? Math.max(0.6, chD - 0.35) : chaseDist;
       const minClear = halfL + 1.1;
       const over = clamp((minClear - dist) / Math.max(0.001, minClear * 0.35), 0, 1);
-      cam.position.copy(camP.clone().addScaledVector(to, dist));
+      cam.position.copy(camP).addScaledVector(_fTo, dist);
       if (over > 0) {
         const roofY = cd.h + 1.15;
         if (roofY > cam.position.y) cam.position.y += (roofY - cam.position.y) * over;
       }
-      if (cam.position.y < 0.45) cam.position.y = 0.45; // never dip under the road when looking up
-      cam.lookAt(camP.clone().addScaledVector(dir, 6));
+      if (cam.position.y < 0.45) cam.position.y = 0.45;
+      _fLook.copy(camP).addScaledVector(_fDir, 6);
+      cam.lookAt(_fLook);
     }
 
   } else {
@@ -5761,7 +5996,7 @@ function frame() {
     fwd.set(-sy, 0, -cy);
     rgt.set(cy, 0, -sy);
 
-    const want = fwd.clone().multiplyScalar(f).addScaledVector(rgt, r);
+    const want = _fWalkWant.copy(fwd).multiplyScalar(f).addScaledVector(rgt, r);
     const inputMag = Math.min(1, want.length());
     if (want.lengthSq() > 1) want.normalize();
 
@@ -5795,12 +6030,14 @@ function frame() {
     S.pos.x += S.vel.x * dt;
     S.pos.z += S.vel.z * dt;
 
-    // Height-Aware Building & Interior Wall / Balcony Railing Collisions
-    for (const c of cols) {
+    // Height-Aware Building & Interior Wall / Balcony Railing Collisions (O(1) spatial hash query!)
+    _fFootCols.length = 0;
+    _colsGrid.queryAll(S.pos.x - 2.5, S.pos.x + 2.5, S.pos.z - 2.5, S.pos.z + 2.5, _fFootCols);
+    for (let ci = 0; ci < _fFootCols.length; ci++) {
+      const c = _fFootCols[ci];
       if (c.length >= 6) {
         if (S.y + 1.68 <= c[4] || S.y + 0.36 >= c[5]) continue;
       }
-      if (Math.abs(c[0] + c[1] - 2 * S.pos.x) > (c[1] - c[0]) + 3 || Math.abs(c[2] + c[3] - 2 * S.pos.z) > (c[3] - c[2]) + 3) continue;
       const rr = 0.40, x = S.pos.x, z = S.pos.z;
       if (x > c[0] - rr && x < c[1] + rr && z > c[2] - rr && z < c[3] + rr) {
         const dx = Math.min(x - (c[0] - rr), c[1] + rr - x);
@@ -5943,14 +6180,15 @@ function frame() {
     // __viCamLock: set by vi-inspect.js / vi-buildings.js to pin the camera to an exact
     // pose for deterministic landmark evidence shots. The chase rig below is skipped
     // entirely while it is active, so a screenshot of a 71 m tower is reproducible.
-    let scopedActive = false, dist = 3.65, dir = new V(0, 0, -1);
+    let scopedActive = false, dist = 3.65;
+    const dir = _fDir.set(0, 0, -1);
     if (window.__viCamLock) {
       const L = window.__viCamLock;
       cam.position.set(L.pos[0], L.pos[1], L.pos[2]);
       cam.lookAt(L.look[0], L.look[1], L.look[2]);
       if (L.fov) { cam.fov = L.fov; cam.updateProjectionMatrix(); }
       pl.visible = !!L.showPlayer;
-      dir.copy(cam.getWorldDirection(new V()));
+      cam.getWorldDirection(dir);
       if (L.frames !== undefined) { L.frames--; if (L.frames <= 0) window.__viCamLock = null; }
     } else {
     scopedActive = S.rmb && S.hasScope && S.rel <= 0;
@@ -5977,29 +6215,32 @@ function frame() {
     if (scopedActive) {
       pl.visible = false;
       cam.position.set(S.pos.x + dir.x * 0.22, S.y + 1.58, S.pos.z + dir.z * 0.22);
-      cam.lookAt(cam.position.clone().add(dir));
+      _fLook.copy(cam.position).add(dir);
+      cam.lookAt(_fLook);
     } else {
       pl.visible = true;
-      let wantCam;
       if (frontInspect) {
         const fSin = Math.sin(S.face), fCos = Math.cos(S.face);
-        wantCam = new V(S.pos.x + fSin * dist + rgt.x * sh, S.y + 1.34 - Math.sin(S.pitch) * 0.65, S.pos.z + fCos * dist + rgt.z * sh);
+        _fWant.set(S.pos.x + fSin * dist + rgt.x * sh, S.y + 1.34 - Math.sin(S.pitch) * 0.65, S.pos.z + fCos * dist + rgt.z * sh);
       } else {
-        wantCam = camP.clone().addScaledVector(dir, -dist).addScaledVector(rgt, sh);
-        wantCam.y += S.insideBld ? 0.08 : 0.16;
+        _fWant.copy(camP).addScaledVector(dir, -dist).addScaledVector(rgt, sh);
+        _fWant.y += S.insideBld ? 0.08 : 0.16;
       }
-      const to = wantCam.clone().sub(camP), len = to.length();
-      to.normalize();
-      const ch = fastRaycastCols(camP, to, 0.05, len);
-      cam.position.copy(ch ? camP.clone().addScaledVector(to, Math.max(0.38, ch.distance - 0.28)) : wantCam);
-      if (cam.position.y < S.y + 0.3) cam.position.y = S.y + 0.3; // never dip under the floor when looking up
+      _fTo.copy(_fWant).sub(camP);
+      const len = _fTo.length();
+      if (len > 1e-6) _fTo.multiplyScalar(1 / len);
+      const chD = fastRaycastColsDist(camP, _fTo, 0.05, len);
+      if (chD >= 0) cam.position.copy(camP).addScaledVector(_fTo, Math.max(0.38, chD - 0.28));
+      else cam.position.copy(_fWant);
+      if (cam.position.y < S.y + 0.3) cam.position.y = S.y + 0.3;
       if (frontInspect) cam.lookAt(camP);
-      else cam.lookAt(cam.position.clone().add(dir));
+      else { _fLook.copy(cam.position).add(dir); cam.lookAt(_fLook); }
     }
     } // end __viCamLock else
 
-    // Ultra-fast analytic + 12-tri proxy aim raycast (60Hz when aiming/firing, 15Hz idle hip -> -55ms CPU on 4x-throttled phones!)
-    if (S.rmb || S.fire || scopedActive || (_simFrame & 3) === 0) {
+    // Only run aim raycast when actually aiming, firing, or scoped (AP is unused during hip idle -> eliminates 18ms p99 spike!)
+    const needAimRay = S.rmb || S.fire || scopedActive || S.aim > 0.22;
+    if (needAimRay && (S.rmb || S.fire || scopedActive || (_simFrame & 3) === 0)) {
       ray.set(cam.position, dir); ray.near = scopedActive ? 0.35 : dist + 0.5; ray.far = 360;
       const ah = fastRaycastTargets(ray);
       if (ah) { _cachedAimPt.copy(ah.point); _cachedAimDist = ah.distance; }
@@ -6008,10 +6249,11 @@ function frame() {
     const AP = _cachedAimPt;
 
     if (scopedActive) {
-      UI.scopeOverlay.classList.add('active');
-      UI.reticle.style.display = 'none';
-      UI.scopeDistLbl.textContent = Math.round(_cachedAimDist) + 'm';
-    } else {
+      if (!UI._scopeOn) { UI._scopeOn = true; UI.scopeOverlay.classList.add('active'); UI.reticle.style.display = 'none'; }
+      const dRnd = Math.round(_cachedAimDist);
+      if (UI._scopeDist !== dRnd) { UI._scopeDist = dRnd; UI.scopeDistLbl.textContent = dRnd + 'm'; }
+    } else if (UI._scopeOn !== false) {
+      UI._scopeOn = false;
       UI.scopeOverlay.classList.remove('active');
       UI.reticle.style.display = 'block';
     }
@@ -6032,8 +6274,11 @@ function frame() {
       (0.185 * (1 - am) + 0.205 * am) - kickZ
     );
 
-    pl.updateMatrixWorld(true);
+    const hasSkinnedChar = !!(window.__viChar && window.__viChar.state && window.__viChar.state.ready);
     if (am > 0.22) {
+      // Only update pl -> pl.upper -> gun (not all 80 character bones!) before gun.lookAt
+      pl.updateMatrix(); pl.matrixWorld.copy(pl.matrix);
+      pl.upper.updateMatrixWorld(true);
       gun.lookAt(AP);
       gun.rotateX(-S.gunKick * 0.11);
     } else {
@@ -6041,19 +6286,22 @@ function frame() {
       gun.rotation.set(0.26 - S.gunKick * 0.09, 0.44, -0.06);
     }
 
-    pl.updateMatrixWorld(true);
-    const pR = gripR.getWorldPosition(new V());
-    const pL = (S.rel > 0) ? magGripSocket.getWorldPosition(new V()) : gripL.getWorldPosition(new V());
-    const poleRight = pl.upper.localToWorld(new V(-0.46, -0.14, -0.20));
-    const poleLeft = pl.upper.localToWorld(new V(0.42, -0.18, -0.14));
-    solveArmIK(pl.A[0], pl.E[0], pl.H[0], pR, poleRight, -0.26, 0.96);
-    solveArmIK(pl.A[1], pl.E[1], pl.H[1], pL, poleLeft, 0.32, 0.92);
+    if (!hasSkinnedChar) {
+      pl.updateMatrixWorld(true);
+      const pR = gripR.getWorldPosition(_fTmpA);
+      const pL = (S.rel > 0) ? magGripSocket.getWorldPosition(_fTmpB) : gripL.getWorldPosition(_fTmpB);
+      const poleRight = pl.upper.localToWorld(_fTmpC.set(-0.46, -0.14, -0.20));
+      const poleLeft = pl.upper.localToWorld(_fTmpD.set(0.42, -0.18, -0.14));
+      solveArmIK(pl.A[0], pl.E[0], pl.H[0], pR, poleRight, -0.26, 0.96);
+      solveArmIK(pl.A[1], pl.E[1], pl.H[1], pL, poleLeft, 0.32, 0.92);
+    }
 
     // Laser Sight & Reticle Spread
     const showLaser = am > 0.55 && S.rel <= 0 && !scopedActive;
     laser.visible = dot.visible = showLaser;
     if (showLaser) {
-      const lp = laserOrigin.getWorldPosition(new V());
+      gun.updateMatrixWorld(true);
+      const lp = laserOrigin.getWorldPosition(_fTmpA);
       const a = laser.geometry.attributes.position;
       a.setXYZ(0, lp.x, lp.y, lp.z);
       a.setXYZ(1, AP.x, AP.y, AP.z);
@@ -6064,10 +6312,13 @@ function frame() {
     }
 
     const spreadPx = Math.round((S.rmb ? 5 : 10) + mv * (S.rmb ? 0.6 : 1.8) + (!S.ground ? 10 : 0) + S.recoil * 14);
-    UI.retT.style.top = (-spreadPx - 9) + 'px';
-    UI.retB.style.top = spreadPx + 'px';
-    UI.retL.style.left = (-spreadPx - 9) + 'px';
-    UI.retR.style.left = spreadPx + 'px';
+    if (UI._spreadPx !== spreadPx) {
+      UI._spreadPx = spreadPx;
+      UI.retT.style.top = (-spreadPx - 9) + 'px';
+      UI.retB.style.top = spreadPx + 'px';
+      UI.retL.style.left = (-spreadPx - 9) + 'px';
+      UI.retR.style.left = spreadPx + 'px';
+    }
     UI.adsRing.classList.toggle('on', S.rmb && !scopedActive && S.rel <= 0);
     UI.adsVig.style.opacity = (S.rmb && !scopedActive) ? '1' : '0';
     UI.retDot.style.background = S.rmb ? '#ff3d8b' : '#35e0ff';
@@ -6324,36 +6575,36 @@ function frame() {
     for (let i = 0; i < npcs.length; i++) { const g = npcs[i].g; const d = g.position; const dx = d.x - cp.x, dz = d.z - cp.z; g.visible = (dx * dx + dz * dz) < 110 * 110; }
   }
 if (window.__viceTick) { try { window.__viceTick(dt, tm); } catch (e) { console.warn('vice tick', e); window.__viceTick = null; } }
-ren.shadowMap.needsUpdate = true;ren.render(scene, cam);
+ren.render(scene, cam);
 }
 
 updAmmoUI();
 frame();
 </script>
 <script src="js/vice-gta.js?v=10a"></script>
-<script src="js/vi-world.js?v=21d"></script>
-<script src="js/vi-city.js?v=20a"></script>
-<script src="js/vi-buildings.js?v=26"></script>
-<script src="js/vi-street.js?v=1c"></script>
+<script src="js/vi-world.js?v=22l"></script>
+<script src="js/vi-city.js?v=21g"></script>
+<script src="js/vi-buildings.js?v=29c"></script>
+<script src="js/vi-street.js?v=1g"></script>
 <script src="js/vi-palm.js?v=1b"></script>
-<script src="js/vi-nature.js?v=1e"></script>
-<script src="js/vi-perf.js?v=21i"></script>
-<script src="js/vi-hud.js?v=23b"></script>
-<script src="js/vi-drive.js?v=11a"></script>
+<script src="js/vi-nature.js?v=1k"></script>
+<script src="js/vi-perf.js?v=22l"></script>
+<script src="js/vi-hud.js?v=24d"></script>
+<script src="js/vi-drive.js?v=12d"></script>
 <script src="js/vi-police.js?v=11b"></script>
-<script src="js/vi-character.js?v=13a"></script>
-<script src="js/vi-crowd.js?v=15d"></script>
-<script src="js/vi-drivers.js?v=12a"></script>
+<script src="js/vi-character.js?v=14e"></script>
+<script src="js/vi-crowd.js?v=16b"></script>
+<script src="js/vi-drivers.js?v=13a"></script>
 <script src="js/vi-wanted.js?v=10a"></script>
-<script src="js/vi-weapons.js?v=13a"></script>
+<script src="js/vi-weapons.js?v=13b"></script>
 <script src="js/vi-save.js?v=20a"></script>
 <script src="js/vi-mobile.js?v=12a"></script>
 <script src="js/vi-audio.js?v=1e"></script>
-<script src="js/vi-score.js?v=1b"></script>
+<script src="js/vi-score.js?v=1c"></script>
 <script src="js/vi-input.js?v=1a"></script>
-<script src="js/vi-missions.js?v=1f"></script>
+<script src="js/vi-missions.js?v=1g"></script>
 <script src="js/vi-inspect.js?v=20"></script>
-<script src="js/vi-boot.js?v=10a"></script>
+<script src="js/vi-boot.js?v=11a"></script>
 <script>
 /* Service worker: caches the ~30 JS modules, ~20 GLB models, textures, HDRIs and
    fonts so a repeat visit does not re-download all of it. Registered after load

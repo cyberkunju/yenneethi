@@ -103,12 +103,12 @@
     return m;
   }
   const STY = {
-    glass: () => facade({ bays: 6, floors: 8, bayM: 3.0, floorM: 3.7, wall: '#3c4a58', wallRough: 90, wallMetal: 200, win: [0.04, 0.0, 0.92, 0.78], glass: [['#4d7590', '#16283a'], ['#5a86a2', '#1b3247'], ['#3f6a85', '#132232']],
-      glassRough: 22, glassMetal: 235, mull: 'rgba(200,215,230,.55)', mullN: 2, recess: '#7a7a7a', band: [0.78, 0.22], bandCol: '#26313c', bandH: '#848484', bandRough: 70, bandMetal: 220,
-      lit: 0.18, floorLit: 0.18, warm: 0.4, emI: 1.7, env: 1.25, nStr: 1.2, metal: 0.6 }),
-    glass2: () => facade({ bays: 6, floors: 8, bayM: 3.0, floorM: 3.7, wall: '#5b6670', wallRough: 80, wallMetal: 210, win: [0.05, 0.02, 0.9, 0.8], glass: [['#7d8f9a', '#2a3a48'], ['#8a9ba6', '#30414e']],
-      glassRough: 18, glassMetal: 240, mull: 'rgba(30,36,44,.7)', mullN: 3, recess: '#787878', band: [0.82, 0.18], bandCol: '#9aa4ad', bandH: '#8a8a8a', bandRough: 90, bandMetal: 180,
-      lit: 0.22, floorLit: 0.12, warm: 0.5, emI: 1.6, env: 1.2, nStr: 1.2, metal: 0.55 }),
+    glass: () => facade({ bays: 6, floors: 8, bayM: 3.0, floorM: 3.7, wall: '#46586a', wallRough: 115, wallMetal: 185, win: [0.04, 0.0, 0.92, 0.78], glass: [['#4d7590', '#182d42'], ['#5a86a2', '#1f3950'], ['#3f6a85', '#152738']],
+      glassRough: 42, glassMetal: 205, mull: 'rgba(200,215,230,.58)', mullN: 2, recess: '#7a7a7a', band: [0.78, 0.22], bandCol: '#2e3b48', bandH: '#848484', bandRough: 95, bandMetal: 195,
+      lit: 0.22, floorLit: 0.20, warm: 0.45, emI: 1.65, env: 1.15, nStr: 1.2, metal: 0.52 }),
+    glass2: () => facade({ bays: 6, floors: 8, bayM: 3.0, floorM: 3.7, wall: '#667480', wallRough: 105, wallMetal: 185, win: [0.05, 0.02, 0.9, 0.8], glass: [['#7d8f9a', '#2e4152'], ['#8a9ba6', '#354858']],
+      glassRough: 38, glassMetal: 210, mull: 'rgba(34,42,52,.72)', mullN: 3, recess: '#787878', band: [0.82, 0.18], bandCol: '#9aa4ad', bandH: '#8a8a8a', bandRough: 105, bandMetal: 170,
+      lit: 0.24, floorLit: 0.14, warm: 0.5, emI: 1.55, env: 1.1, nStr: 1.2, metal: 0.48 }),
     deco: () => facade({ bays: 4, floors: 4, bayM: 3.4, floorM: 3.4, wall: '#f4efe8', wallRough: 215, wallMetal: 0, win: [0.2, 0.22, 0.6, 0.5], glass: [['#4a6f86', '#1a2c3a'], ['#3e5f75', '#16242f']],
       glassRough: 30, glassMetal: 120, mull: 'rgba(255,255,255,.85)', mullN: 3, recess: '#5c5c5c', sill: '#ffffff', band: [0.06, 0.07], bandCol: '#ffffff', bandH: '#b4b4b4', bandRough: 200, bandMetal: 0,
       eyebrow: true, fins: 6, finCol: '#ffffff', lit: 0.42, floorLit: 0, warm: 0.85, emI: 1.5, env: 0.55, grime: 0.12, nStr: 3.2 }),
@@ -137,67 +137,98 @@
   }
 
   /* ---------- 2. Restyle every generic downtown building ---------- */
+  // Group stepped tiers sharing the same (x, z) footprint so EVERY skyscraper gets ONE cohesive
+  // architectural style & tint, and parapets/crowns/spires/rooftop clutter sit at the TRUE topY!
   const towers = [];
   scene.children.forEach(o => { if (o.isMesh && o.userData.kind === 'bld' && o.geometry && o.geometry.parameters && o.geometry.type === 'BoxGeometry') towers.push(o); });
-  const parapets = [], crowns = [], spires = [], blades = [];
+  const bldGroups = new Map();
   towers.forEach(m => {
-    const { width: w, height: h, depth: d } = m.geometry.parameters, x = m.position.x, z = m.position.z;
+    const gk = Math.round(m.position.x * 10) + '|' + Math.round(m.position.z * 10);
+    let arr = bldGroups.get(gk);
+    if (!arr) { arr = []; bldGroups.set(gk, arr); }
+    arr.push(m);
+  });
+  const parapets = [], crowns = [], spires = [], blades = [];
+  const topTiers = [];
+  bldGroups.forEach(group => {
+    group.sort((a, b) => (a.position.y + a.geometry.parameters.height * 0.5) - (b.position.y + b.geometry.parameters.height * 0.5));
+    const baseM = group[0];
+    const topM = group[group.length - 1];
+    const baseW = baseM.geometry.parameters.width, baseD = baseM.geometry.parameters.depth;
+    const tw = topM.geometry.parameters.width, td = topM.geometry.parameters.depth;
+    const topH = topM.position.y + topM.geometry.parameters.height * 0.5;
+    const x = topM.position.x, z = topM.position.z;
     const core = Math.abs(x) < 120 && Math.abs(z) < 120;
     let sty;
     if (z > 190) sty = 'deco';
-    else if (core && h > 55) sty = Math.random() < 0.6 ? 'glass' : 'glass2';
+    else if (core && topH > 55) sty = Math.random() < 0.6 ? 'glass' : 'glass2';
     else if (x < -150) sty = Math.random() < 0.7 ? 'resi' : 'deco';
     else sty = pickR(['office', 'office', 'resi', 'glass2', 'deco', 'glass']);
     const mat = sty === 'deco' ? pickR(decoMats) : sty === 'resi' ? pickR(resiMats) : MATS[sty];
-    const geo = m.geometry.clone(); remapBoxUV(geo, w, h, d, mat.userData.tile);
-    m.geometry = geo; m.material = [mat, mat, roofMat, roofMat, mat, mat];
-    parapets.push([x, h + 0.3, z, w + 0.5, sty === 'deco' ? 1.6 : 1.1, d + 0.5, sty]);
-    if (sty === 'glass' || sty === 'glass2') crowns.push([x, h, z, w, d]);
-    if (sty === 'deco') { spires.push([x, h, z, w, d]); if (z > 190) blades.push([x, h, z, w, d]); }
-    m.userData.viStyle = sty;
+    for (let gi = 0; gi < group.length; gi++) {
+      const m = group[gi];
+      const { width: w, height: h, depth: d } = m.geometry.parameters;
+      const tierTop = m.position.y + h * 0.5;
+      const geo = m.geometry.clone(); remapBoxUV(geo, w, h, d, mat.userData.tile);
+      m.geometry = geo; m.material = [mat, mat, roofMat, roofMat, mat, mat];
+      m.userData.viStyle = sty;
+      // Clean ledge parapet at EVERY tier's true roof elevation (no mid-wall floating!)
+      parapets.push([m.position.x, tierTop, m.position.z, w + 0.48, (gi === group.length - 1 && sty === 'deco') ? 1.5 : 0.95, d + 0.48, sty]);
+    }
+    if (sty === 'glass' || sty === 'glass2') crowns.push([x, topH, z, tw, td]);
+    if (sty === 'deco') {
+      spires.push([x, topH, z, tw, td]);
+      if (z > 190) {
+        blades.push([x, topH, z, baseW, baseD]);
+      }
+    }
+    topTiers.push({ x, topH, z, w: tw, d: td });
   });
-  // parapets (instanced)
-  const parMat = new THREE.MeshStandardMaterial({ color: lin(0xe9e4dc), roughness: 0.8 });
-  const parI = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), parMat, parapets.length);
-  parapets.forEach((p, i) => { d3.position.set(p[0], p[1] + p[4] / 2, p[2]); d3.rotation.set(0, 0, 0); d3.scale.set(p[3], p[4], p[5]); d3.updateMatrix(); parI.setMatrixAt(i, d3.matrix); parI.setColorAt(i, p[6] === 'glass' || p[6] === 'glass2' ? lin(0x404a56) : p[6] === 'office' ? lin(0xcfc2ad) : lin(0xffffff)); });
-  parI.castShadow = true; parI.frustumCulled = false; scene.add(parI);
-  // glass tower crowns: lit corner fins
+  // parapets + art deco spires merged into ONE InstancedMesh (-1 draw call!)
+  const parMat = new THREE.MeshStandardMaterial({ color: lin(0xffffff), roughness: 0.76 });
+  const parI = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), parMat, parapets.length + spires.length * 2);
+  const colParGlass = lin(0x404a56).multiply(lin(0xe9e4dc));
+  const colParOff = lin(0xcfc2ad).multiply(lin(0xe9e4dc));
+  const colParDef = lin(0xe9e4dc);
+  const colSpire = lin(0xffffff);
+  parapets.forEach((p, i) => {
+    d3.position.set(p[0], p[1] + p[4] / 2, p[2]); d3.rotation.set(0, 0, 0); d3.scale.set(p[3], p[4], p[5]); d3.updateMatrix();
+    parI.setMatrixAt(i, d3.matrix);
+    parI.setColorAt(i, p[6] === 'glass' || p[6] === 'glass2' ? colParGlass : p[6] === 'office' ? colParOff : colParDef);
+  });
+  // glass tower crowns: lit corner fins at the TRUE roof top
   const crownMat = new THREE.MeshStandardMaterial({ color: lin(0x1a2430), emissive: lin(0xcfe8ff), emissiveIntensity: 3.2, roughness: 0.3, metalness: 0.6 });
   const crI = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), crownMat, crowns.length * 4);
   let ci = 0; crowns.forEach(c => { for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { d3.position.set(c[0] + sx * (c[3] / 2 + 0.1), c[1] - 3.5, c[2] + sz * (c[4] / 2 + 0.1)); d3.scale.set(0.45, 7.5, 0.45); d3.updateMatrix(); crI.setMatrixAt(ci++, d3.matrix); } });
   crI.frustumCulled = false; scene.add(crI);
-  // art deco spires (stepped fin + neon edge)
-  const spMat = new THREE.MeshStandardMaterial({ color: lin(0xffffff), roughness: 0.7 });
-  const spI = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), spMat, spires.length * 2);
+  // art deco spires (stepped fin merged into parI + neon edge) at the TRUE roof top
   const neonSp = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff }), spires.length);
   const NEONC = [0xff4fa3, 0x4fe0e6, 0xffd23d, 0xb46bff, 0xff7a3d].map(c => lin(c).multiplyScalar(5));
+  let spOff = parapets.length;
   spires.forEach((s, i) => {
     const fz = s[2] + s[4] / 2 - 1.2;
-    d3.position.set(s[0], s[1] + 0.3 + 3.2, fz); d3.scale.set(3.2, 6.4, 1.2); d3.updateMatrix(); spI.setMatrixAt(i * 2, d3.matrix);
-    d3.position.set(s[0], s[1] + 0.3 + 7.4, fz); d3.scale.set(1.6, 2.2, 1.0); d3.updateMatrix(); spI.setMatrixAt(i * 2 + 1, d3.matrix);
-    d3.position.set(s[0], s[1] + 0.3 + 3.2, fz + 0.62); d3.scale.set(3.3, 0.16, 0.08); d3.updateMatrix(); neonSp.setMatrixAt(i, d3.matrix); neonSp.setColorAt(i, pickR(NEONC));
+    d3.position.set(s[0], s[1] + 3.2, fz); d3.scale.set(3.2, 6.4, 1.2); d3.updateMatrix(); parI.setMatrixAt(spOff, d3.matrix); parI.setColorAt(spOff++, colSpire);
+    d3.position.set(s[0], s[1] + 7.4, fz); d3.scale.set(1.6, 2.2, 1.0); d3.updateMatrix(); parI.setMatrixAt(spOff, d3.matrix); parI.setColorAt(spOff++, colSpire);
+    d3.position.set(s[0], s[1] + 3.2, fz + 0.62); d3.scale.set(3.3, 0.16, 0.08); d3.updateMatrix(); neonSp.setMatrixAt(i, d3.matrix); neonSp.setColorAt(i, pickR(NEONC));
   });
-  spI.castShadow = true; spI.frustumCulled = neonSp.frustumCulled = false; scene.add(spI, neonSp);
+  parI.castShadow = true; parI.frustumCulled = neonSp.frustumCulled = false; scene.add(parI, neonSp);
 
   /* ---------- Rooftop clutter ----------
-   * Every roof was a bare slab, so the skyline read as a row of clean boxes. AC units,
-   * water tanks and antennas are three InstancedMeshes and give the silhouette the ragged
-   * edge that makes a city look inhabited. */
+   * Placed ONLY on each building's true topmost roof elevation so AC units, water tanks,
+   * and antennas NEVER float inside lower tiers! */
   {
     const acUnits = [], tanks = [], antennas = [];
-    towers.forEach(m => {
-      if (!m.geometry || !m.geometry.parameters) return;
-      const { width: w, height: h, depth: d } = m.geometry.parameters;
-      const x = m.position.x, z = m.position.z;
+    topTiers.forEach(t => {
+      const { x, topH: h, z, w, d } = t;
       const seed = Math.abs((x * 7 + z * 13) | 0);
       const n = 2 + (seed % 3);
       for (let k = 0; k < n; k++) {
-        const ox = (((seed + k * 37) % 100) / 100 - 0.5) * 0.7;
-        const oz = (((seed + k * 53) % 100) / 100 - 0.5) * 0.7;
-        acUnits.push([x + ox * (w - 3), h + 0.3, z + oz * (d - 3), 1.6 + (seed + k) % 3 * 0.5]);
+        const ox = (((seed + k * 37) % 100) / 100 - 0.5) * 0.65;
+        const oz = (((seed + k * 53) % 100) / 100 - 0.5) * 0.65;
+        acUnits.push([x + ox * Math.max(2, w - 3), h, z + oz * Math.max(2, d - 3), 1.6 + (seed + k) % 3 * 0.5]);
       }
-      if (w > 14 && d > 14) tanks.push([x + w * 0.24, h + 0.3, z - d * 0.24]);
-      if (h > 38) antennas.push([x - w * 0.3, h + 0.3, z + d * 0.3, 4 + (seed % 5)]);
+      if (w > 11 && d > 11) tanks.push([x + w * 0.22, h, z - d * 0.22]);
+      if (h > 38) antennas.push([x - w * 0.28, h, z + d * 0.28, 4 + (seed % 5)]);
     });
     const acMat = new THREE.MeshStandardMaterial({ color: lin(0x9aa0a8), roughness: 0.72, metalness: 0.35 });
     const tankMat = new THREE.MeshStandardMaterial({ color: lin(0x6b5a48), roughness: 0.88, metalness: 0.05 });
@@ -305,29 +336,27 @@
     canopyRects.push([o.position.x, o.position.y, o.position.z, w, d]);
   });
   if (canopyRects.length) {
-    const canopyMat = new THREE.MeshStandardMaterial({ color: lin(0x2a2a33), roughness: 0.62, metalness: 0.35, envMapIntensity: 0.9 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: lin(0x8a8378), roughness: 0.7, metalness: 0.15 });
+    // Merge storefront canopies + transom trims into ONE InstancedMesh with instanceColor (-1 draw call!)
+    const canopyMat = new THREE.MeshStandardMaterial({ color: lin(0xffffff), roughness: 0.66, metalness: 0.25, envMapIntensity: 0.9 });
     const canopyGeo = new THREE.BoxGeometry(1, 1, 1);
-    const canopy = new THREE.InstancedMesh(canopyGeo, canopyMat, canopyRects.length);
-    const trim = new THREE.InstancedMesh(canopyGeo, trimMat, canopyRects.length);
+    const canopy = new THREE.InstancedMesh(canopyGeo, canopyMat, canopyRects.length * 2);
+    const colCanopy = lin(0x2a2a33), colTrim = lin(0x8a8378);
     const d3 = new THREE.Object3D();
     canopyRects.forEach((r, i) => {
       // canopy: a 0.9 m deep slab projecting past the facade at the top of the podium
       d3.position.set(r[0], r[1] + 1.9 - 0.28, r[2]);
       d3.rotation.set(0, 0, 0);
       d3.scale.set(r[3] + 1.0, 0.16, r[4] + 1.0);
-      d3.updateMatrix(); canopy.setMatrixAt(i, d3.matrix);
+      d3.updateMatrix(); canopy.setMatrixAt(i * 2, d3.matrix); canopy.setColorAt(i * 2, colCanopy);
       // transom trim: thin band at 2.6 m
       d3.position.set(r[0], r[1] + 1.9 - 1.2, r[2]);
       d3.scale.set(r[3] + 0.35, 0.10, r[4] + 0.35);
-      d3.updateMatrix(); trim.setMatrixAt(i, d3.matrix);
+      d3.updateMatrix(); canopy.setMatrixAt(i * 2 + 1, d3.matrix); canopy.setColorAt(i * 2 + 1, colTrim);
     });
     canopy.instanceMatrix.needsUpdate = true;
-    trim.instanceMatrix.needsUpdate = true;
     canopy.castShadow = true; canopy.receiveShadow = true;
-    trim.castShadow = false; trim.receiveShadow = true;
-    canopy.name = 'shopCanopies'; trim.name = 'shopTransoms';
-    scene.add(canopy, trim);
+    canopy.name = 'shopCanopies';
+    scene.add(canopy);
   }
 
   /* ---------- 3. Ocean Drive neon blade signs ---------- */
@@ -425,7 +454,12 @@
     const fz = h.rot ? h.cz - h.hd / 2 - 5.5 : h.cz + h.hd / 2 + 5.5;
     d3.position.set(h.cx, 0.55, fz); d3.rotation.set(0, 0, 0); d3.scale.set(h.hw + 6, 1.1, 0.9); d3.updateMatrix(); hedge.setMatrixAt(i, d3.matrix);
   });
-  [hBody, hRoof, hedge].forEach(m => { m.castShadow = m.receiveShadow = true; m.frustumCulled = false; scene.add(m); });
+  // Tight district bounding spheres so off-screen Palm Grove / Port / Expressway / Beach props cull to 0 downtown!
+  const setInstBounds = (im, cx, cy, cz, rad) => {
+    im.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), rad);
+    im.frustumCulled = true;
+  };
+  [hBody, hRoof, hedge].forEach(m => { m.castShadow = m.receiveShadow = true; setInstBounds(m, -460, 6, -150, 480); scene.add(m); });
   MAPX.labels.push(['PALM GROVE', -460, -40]);
 
   /* ---------- 5. Leonida Expressway (east boulevard) + Port of Vice ---------- */
@@ -444,7 +478,7 @@
   const bar = new THREE.InstancedMesh(barGeo, barrierMat, segs.length * 3);
   let bi = 0;
   segs.forEach(([a, b]) => { for (const x of [EX, EX - 14.5, EX + 14.5]) { d3.position.set(x, 0, (a + b) / 2); d3.rotation.set(0, 0, 0); d3.scale.set(1, 1, b - a); d3.updateMatrix(); bar.setMatrixAt(bi++, d3.matrix); addCol(x - 0.3, x + 0.3, a, b, false); } });
-  bar.castShadow = bar.receiveShadow = true; bar.frustumCulled = false; scene.add(bar);
+  bar.castShadow = bar.receiveShadow = true; setInstBounds(bar, EX, 1, -152, 470); scene.add(bar);
   // overhead sign gantries
   const GANTRY = [
     [-140, ['US-26 SOUTH', 'South Beach · YEN NEETHI Stage', 'EXIT 26 ›'], ['US-26 NORTH', 'Bayfront Park · Uptown', '1 MI']],
@@ -504,7 +538,7 @@
   }
   const contI = new THREE.InstancedMesh(new THREE.BoxGeometry(12.2, 2.6, 2.44), contMat, conts.length);
   conts.forEach((c, i) => { d3.position.set(c[0], c[1], c[2]); d3.rotation.set(0, 0, 0); d3.scale.set(1, 1, 1); d3.updateMatrix(); contI.setMatrixAt(i, d3.matrix); contI.setColorAt(i, pickR(CONT_C)); });
-  contI.castShadow = contI.receiveShadow = true; contI.frustumCulled = false; scene.add(contI);
+  contI.castShadow = contI.receiveShadow = true; setInstBounds(contI, 421, 6, -160, 430); scene.add(contI);
   for (let x = 372; x < 470; x += 14) for (let j = 0; j < RLx.length - 1; j++) { const z0 = RLx[j] + 12, z1 = RLx[j + 1] - 12; addCol(x - 6.1, x + 6.1, z0, z1, true, 'cont'); }
   addCol(365, 477, -606, RLx[0] - 12, true, 'cont');
   // warehouses
@@ -572,21 +606,32 @@
   for (const z of [-3.5, 9.5]) { const t = new THREE.Mesh(new THREE.BoxGeometry(34.6, 0.6, 0.6), truss); t.position.set(0, 16, z); SG.add(t); }
   for (const x of [-17, 17]) { const t = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 13.6), truss); t.position.set(x, 16, 3); SG.add(t); }
   const roofS = new THREE.Mesh(new THREE.BoxGeometry(35, 0.4, 14.4), stageDark); roofS.position.set(0, 16.5, 3); SG.add(roofS);
-  const ledC = document.createElement('canvas'); ledC.width = 1024; ledC.height = 420; const lg = ledC.getContext('2d');
+  const ledC = document.createElement('canvas'); ledC.width = 512; ledC.height = 210; const lg = ledC.getContext('2d');
   const ledTex = new THREE.CanvasTexture(ledC); ledTex.encoding = THREE.sRGBEncoding;
+  ledTex.userData = ledTex.userData || {}; ledTex.userData.__viDynamic = true; // Round-16: redrawn forever by drawLED — exempt from static-image freeing in vi-perf (r128 Texture has no userData by default!)
   const led = new THREE.Mesh(new THREE.PlaneGeometry(26, 10.6), new THREE.MeshBasicMaterial({ map: ledTex, color: lin(0xffffff).multiplyScalar(2.2) }));
   led.position.set(0, 8.4, -2.9); led.rotation.y = Math.PI; SG.add(led);
   const ledBack = new THREE.Mesh(new THREE.BoxGeometry(27, 11.4, 0.6), stageDark); ledBack.position.set(0, 8.4, -2.4); SG.add(ledBack);
+  // Pre-build static background + gradients once (4x smaller texImage2D upload + 5x faster canvas draw!)
+  const ledBgGr = lg.createLinearGradient(0, 0, 512, 210);
+  ledBgGr.addColorStop(0, '#2a0f4a'); ledBgGr.addColorStop(0.5, '#7a1f6e'); ledBgGr.addColorStop(1, '#ff6a3d');
+  const ledSubGr = lg.createLinearGradient(512 / 2 - 70, 0, 512 / 2 + 70, 0);
+  ledSubGr.addColorStop(0, '#ff4fa3'); ledSubGr.addColorStop(1, '#ffd23d');
   function drawLED(t) {
-    const W = 1024, H = 420;
-    const gr = lg.createLinearGradient(0, 0, W, H); gr.addColorStop(0, '#2a0f4a'); gr.addColorStop(0.5, '#7a1f6e'); gr.addColorStop(1, '#ff6a3d');
-    lg.fillStyle = gr; lg.fillRect(0, 0, W, H);
-    for (let i = 0; i < 48; i++) { const hgt = (Math.sin(t * 6 + i * 0.7) * 0.5 + 0.5) * (Math.sin(t * 2.3 + i * 0.21) * 0.5 + 0.5) * 150 + 10; lg.fillStyle = `rgba(255,255,255,${0.12 + 0.1 * Math.sin(t * 3 + i)})`; lg.fillRect(i * (W / 48) + 3, H - hgt, W / 48 - 6, hgt); }
-    lg.font = '700 150px "Barlow Condensed", Oswald, sans-serif'; lg.textAlign = 'center'; lg.textBaseline = 'middle';
-    lg.shadowColor = '#ff4fa3'; lg.shadowBlur = 30; lg.fillStyle = '#ffffff'; lg.fillText('YEN NEETHI', W / 2, 150);
-    lg.shadowBlur = 0; lg.font = '700 90px "Barlow Condensed", Oswald, sans-serif';
-    const g2 = lg.createLinearGradient(W / 2 - 140, 0, W / 2 + 140, 0); g2.addColorStop(0, '#ff4fa3'); g2.addColorStop(1, '#ffd23d'); lg.fillStyle = g2; lg.fillText('2K2VI', W / 2, 262);
-    for (let y = 0; y < H; y += 4) { lg.fillStyle = 'rgba(0,0,0,.16)'; lg.fillRect(0, y, W, 1.5); }
+    const W = 512, H = 210;
+    lg.fillStyle = ledBgGr; lg.fillRect(0, 0, W, H);
+    for (let i = 0; i < 48; i++) {
+      const hgt = (Math.sin(t * 6 + i * 0.7) * 0.5 + 0.5) * (Math.sin(t * 2.3 + i * 0.21) * 0.5 + 0.5) * 75 + 5;
+      lg.fillStyle = `rgba(255,255,255,${(0.12 + 0.1 * Math.sin(t * 3 + i)).toFixed(2)})`;
+      lg.fillRect(i * (W / 48) + 1.5, H - hgt, W / 48 - 3, hgt);
+    }
+    lg.font = '700 75px "Barlow Condensed", Oswald, sans-serif'; lg.textAlign = 'center'; lg.textBaseline = 'middle';
+    lg.fillStyle = 'rgba(255,79,163,0.45)'; lg.fillText('YEN NEETHI', W / 2, 77);
+    lg.fillStyle = '#ffffff'; lg.fillText('YEN NEETHI', W / 2, 75);
+    lg.font = '700 45px "Barlow Condensed", Oswald, sans-serif';
+    lg.fillStyle = ledSubGr; lg.fillText('2K2VI', W / 2, 131);
+    lg.fillStyle = 'rgba(0,0,0,.16)';
+    for (let y = 0; y < H; y += 3) lg.fillRect(0, y, W, 1);
     ledTex.needsUpdate = true;
   }
   drawLED(0);
@@ -605,7 +650,9 @@
   const crowd = [];
   const CLOTH = [0xff4fa3, 0x4fe0e6, 0xffffff, 0x222222, 0xffd23d, 0x3a6fd8, 0xe85a3a, 0x7bd17b].map(lin), SKIN = [0x8d5524, 0xc68642, 0xe0ac69, 0xf1c27d, 0x5c3a21].map(lin);
   for (let i = 0; i < NCROWD; i++) { const x = rnd(-19, 19), z = 330 - rnd(6, 26); crowd.push({ x, z, ph: Math.random() * 6.28, sp: rnd(4, 7), s: rnd(0.92, 1.12) }); crowdBody.setColorAt(i, pickR(CLOTH)); crowdHead.setColorAt(i, pickR(SKIN)); }
-  crowdBody.frustumCulled = crowdHead.frustumCulled = false; crowdBody.castShadow = true; scene.add(crowdBody, crowdHead);
+  crowdBody.frustumCulled = crowdHead.frustumCulled = false; crowdBody.castShadow = true;
+  crowdBody.userData.__noMerge = crowdHead.userData.__noMerge = true;
+  scene.add(crowdBody, crowdHead);
   window.__viStageCrowd = { body: crowdBody, head: crowdHead }; // vi-crowd.js hides these once the real crowd is loaded
   function updCrowd(t) {
     if (!crowdBody.visible) return;
@@ -639,7 +686,7 @@
     d3.position.set(x, 1.15, z); d3.updateMatrix(); umbPole.setMatrixAt(i, d3.matrix);
     for (const s of [0, 1]) { d3.rotation.set(0, rnd(-0.3, 0.3), 0); d3.position.set(x + (s ? 1.1 : -1.1), 0.2, z + 0.6); d3.updateMatrix(); lounger.setMatrixAt(i * 2 + s, d3.matrix); }
   });
-  [umbTop, umbPole, lounger].forEach(m => { m.castShadow = m === umbTop; m.frustumCulled = false; scene.add(m); });
+  [umbTop, umbPole, lounger].forEach(m => { m.castShadow = m === umbTop; setInstBounds(m, 0, 2, 324, 315); scene.add(m); });
   MAPX.labels.push(['YEN NEETHI STAGE', 0, 318]);
 
   /* ---------- 8. Shared props for new districts ---------- */
@@ -753,19 +800,44 @@
       }
     }
     if (spots.length) {
-      const im = new THREE.InstancedMesh(tuftGeo, tuftMat, spots.length);
+      // Spatially chunk grass tufts into a 2x2 grid with tight bounding spheres so off-screen lawns cull cleanly!
+      const buckets = [[], [], [], []];
+      for (let i = 0; i < spots.length; i++) {
+        const p = spots[i];
+        const bi = (p[0] >= 0 ? 1 : 0) + (p[1] >= -150 ? 2 : 0);
+        buckets[bi].push(p);
+      }
       const o3 = new THREE.Object3D();
-      spots.forEach((p, i) => {
-        o3.position.set(p[0], 0.035, p[1]);
-        o3.rotation.set(0, p[3], 0);
-        o3.scale.set(p[2], p[2] * R(0.8, 1.3), p[2]);
-        o3.updateMatrix();
-        im.setMatrixAt(i, o3.matrix);
-      });
-      im.instanceMatrix.needsUpdate = true;
-      im.castShadow = false; im.receiveShadow = true;
-      im.frustumCulled = false;
-      scene.add(im);
+      for (let bi = 0; bi < 4; bi++) {
+        const list = buckets[bi];
+        if (!list.length) continue;
+        let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+        for (let i = 0; i < list.length; i++) {
+          const p = list[i];
+          if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0];
+          if (p[1] < minZ) minZ = p[1]; if (p[1] > maxZ) maxZ = p[1];
+        }
+        const cx = (minX + maxX) * 0.5, cz = (minZ + maxZ) * 0.5;
+        const rad = Math.hypot((maxX - minX) * 0.5, (maxZ - minZ) * 0.5) + 2.0;
+        const gWrap = new THREE.BufferGeometry();
+        gWrap.attributes = tuftGeo.attributes;
+        gWrap.index = tuftGeo.index;
+        gWrap.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 0.8, cz), rad);
+        const im = new THREE.InstancedMesh(gWrap, tuftMat, list.length);
+        for (let i = 0; i < list.length; i++) {
+          const p = list[i];
+          o3.position.set(p[0], 0.035, p[1]);
+          o3.rotation.set(0, p[3], 0);
+          o3.scale.set(p[2], p[2] * R(0.8, 1.3), p[2]);
+          o3.updateMatrix();
+          im.setMatrixAt(i, o3.matrix);
+        }
+        im.instanceMatrix.needsUpdate = true;
+        im.castShadow = false; im.receiveShadow = true;
+        im.frustumCulled = true;
+        im.userData.__noMerge = true;
+        scene.add(im);
+      }
     }
   }
 
@@ -773,13 +845,28 @@
     if (prev) { try { prev(dt, tt); } catch (e) { console.warn(e); } }
     try {
       t += dt; spawnHighway();
-      wheel.rotation.z = t * 0.06;
-      for (const cb of cabins) { const a = cb.userData.a + t * 0.06; cb.position.set(Math.cos(a) * 22, 27 + Math.sin(a) * 22 - 1.6, 1.1); }
-      const nearStage = Math.hypot(S.pos.x, S.pos.z - 320) < 160;
+      const nearFW = Math.hypot(S.pos.x - 150, S.pos.z + 450) < 280;
+      if (nearFW) {
+        wheel.rotation.z = t * 0.06;
+        for (let ci = 0; ci < cabins.length; ci++) {
+          const cb = cabins[ci], a = cb.userData.a + t * 0.06;
+          cb.position.set(Math.cos(a) * 22, 27 + Math.sin(a) * 22 - 1.6, 1.1);
+        }
+      }
+      const nearStage = Math.hypot(S.pos.x, S.pos.z - 320) < 150;
       if (nearStage) {
-        ledT += dt; if (ledT > 0.08) { ledT = 0; drawLED(t); }
+        // Only redraw/upload stage LED texture when camera is roughly facing the stage (saves 1.1% texImage2D CPU!)
+        const camDirZ = -Math.cos(S.yaw);
+        const stageInFront = (327 - cam.position.z) * camDirZ > -40;
+        if (stageInFront) {
+          ledT += dt; if (ledT > 0.16) { ledT = 0; drawLED(t); }
+        }
         updCrowd(t);
-        beams.forEach((b, i) => { b.rotation.z = Math.sin(t * 0.7 + i) * 0.6; b.rotation.x = Math.cos(t * 0.5 + i * 1.3) * 0.35 - 0.15; });
+        for (let i = 0; i < beams.length; i++) {
+          const b = beams[i];
+          b.rotation.z = Math.sin(t * 0.7 + i) * 0.6;
+          b.rotation.x = Math.cos(t * 0.5 + i * 1.3) * 0.35 - 0.15;
+        }
       }
       const bl = (Math.sin(t * 3) > 0.6);
       craneBeacons.forEach(b => b.visible = bl);

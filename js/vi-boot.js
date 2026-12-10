@@ -32,21 +32,27 @@
   const MAX_WAIT_MS = 14000;
 
   function assess() {
+    const elapsed = performance.now() - t0;
     const carsOk = typeof heroCar !== 'undefined' && !!heroCar && typeof CAR_TEMPLATE !== 'undefined' && !!CAR_TEMPLATE;
     const charsOk = !!(window.__viChar && __viChar.state && __viChar.state.ready);
     const crowdOk = !!(window.__viCrowd && __viCrowd.state && __viCrowd.state.ready);
     const wpnsOk = !window.__viWeapons || !__viWeapons.getLoadedCount || __viWeapons.getLoadedCount() >= 6;
     const driversOk = !window.__viDrivers || __viDrivers.isReady();
+    // Wait for async landmarks/street/nature (soft 5s cap so optional GLBs never stall boot)
+    const propsSoft = elapsed >= 5000;
+    const bldsOk = propsSoft || !window.__viBuildings || !__viBuildings.isReady || __viBuildings.isReady();
+    const streetOk = propsSoft || !window.__viStreet || !__viStreet.isReady || __viStreet.isReady();
+    const natureOk = propsSoft || !window.__viNature || !__viNature.isReady || __viNature.isReady();
 
     let target = 12;
     let stage = 'BUILDING NEON COAST SKYLINE';
-    if (carsOk) { target += 24; stage = 'POLISHING FERRARI FLEET'; }
-    if (charsOk) { target += 24; stage = 'RIGGING LUCY & JASON'; }
+    if (carsOk) { target += 22; stage = 'POLISHING FERRARI FLEET'; }
+    if (charsOk) { target += 22; stage = 'RIGGING LUCY & JASON'; }
     if (wpnsOk) { target += 14; stage = 'LOADING 8-SLOT ARSENAL'; }
-    if (crowdOk) { target += 18; stage = 'POPULATING STREETS & STAGE'; }
-    if (driversOk) { target += 8; stage = 'COMPILING SHADERS & LIGHTING'; }
+    if (crowdOk) { target += 16; stage = 'POPULATING STREETS & STAGE'; }
+    if (driversOk && bldsOk && streetOk && natureOk) { target += 12; stage = 'COMPILING SHADERS & LIGHTING'; }
 
-    const allLoaded = carsOk && charsOk && crowdOk && wpnsOk && driversOk;
+    const allLoaded = carsOk && charsOk && crowdOk && wpnsOk && driversOk && bldsOk && streetOk && natureOk;
     if (allLoaded) {
       if (settledFrames === 1 && window.__viPerf) {
         try { __viPerf.runStaticBatch(); } catch (e) { console.warn('static batch', e); }
@@ -57,7 +63,6 @@
       settledFrames++;
       stage = settledFrames < 3 ? 'OPTIMIZING CITY GEOMETRY & SHADERS' : 'FINALIZING RENDER PIPELINE';
     }
-    const elapsed = performance.now() - t0;
     const done = (allLoaded && settledFrames >= 6 && elapsed >= 900) || elapsed >= MAX_WAIT_MS;
     return { target: done ? 100 : Math.min(98, target), stage, done };
   }

@@ -130,7 +130,7 @@
     return w;
   }
   try {
-    const ld = new THREE.GLTFLoader(); { const dl = new THREE.DRACOLoader(); dl.setDecoderPath('assets/vendor/three/draco/'); ld.setDRACOLoader(dl); }
+    const ld = new THREE.GLTFLoader(); { const dl = window.__viDracoShared(); ld.setDRACOLoader(dl); }
     ld.load('assets/models/chars/swat.glb', gl => {
       const m = gl.scene; m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; if (o.material) { o.material.envMapIntensity = 0.6; } } });
       OFF.tpl = m; OFF.clips = {}; gl.animations.forEach(a => (OFF.clips[a.name.toLowerCase()] = a));
@@ -347,8 +347,8 @@
     try {
       const ld = new THREE.GLTFLoader();
       if (THREE.DRACOLoader) {
-        const dl = new THREE.DRACOLoader();
-        dl.setDecoderPath('assets/vendor/three/draco/');
+        const dl = window.__viDracoShared();
+        dl
         ld.setDRACOLoader(dl);
       }
       ld.load('assets/models/heli.glb', gl => {

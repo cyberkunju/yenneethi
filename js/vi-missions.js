@@ -242,15 +242,12 @@
   /* ---------- step tests ---------- */
   function dist2(x, z) {
     try {
-      // NOTE: do not name this local `S` — `const S = eval('S')` puts the local binding in
-      // its own temporal dead zone, so the eval resolves to the uninitialised local and
-      // throws. That silently made every reach step return Infinity.
-      const st = eval('S');
-      const dx = st.pos.x - x, dz = st.pos.z - z;
+      if (typeof S === 'undefined' || !S || !S.pos) return Infinity;
+      const dx = S.pos.x - x, dz = S.pos.z - z;
       return dx * dx + dz * dz;
     } catch (e) { return Infinity; }
   }
-  function inCar() { try { return !!eval('S').inCar; } catch (e) { return false; } }
+  function inCar() { try { return typeof S !== 'undefined' && !!(S && S.inCar); } catch (e) { return false; } }
 
   let killCiv = 0, killCop = 0, steals = 0;
   // hook the game's civilian-kill signal
@@ -278,8 +275,7 @@
     if (!cur) return;
     // ---- fail states ----
     try {
-      const st0 = eval('S');
-      if (st0.hp <= 0) { finish(false); return; }
+      if (typeof S !== 'undefined' && S && S.hp <= 0) { finish(false); return; }
       if (cur.def.timeLimit && (performance.now() - cur.t0) / 1000 > cur.def.timeLimit) { finish(false); return; }
     } catch (e) {}
     const st = cur.def.steps[cur.step];

@@ -44,4 +44,17 @@
     };
   }
   window.YNPerf = { govern: govern };
+  /* Round-2 lossless: ONE shared DRACOLoader for the whole game. Previously 9 call
+   * sites built private loaders, each spawning its own 4-worker pool and compiling
+   * the Draco WASM separately (~36 workers). Decode is deterministic: same bytes in,
+   * same geometry out — pixel-identical, strictly less boot churn. */
+  window.__viDracoShared = function () {
+    if (!window.__viDracoSingleton) {
+      var dl = new THREE.DRACOLoader();
+      dl.setDecoderPath('assets/vendor/three/draco/');
+      dl.setWorkerLimit(4);
+      window.__viDracoSingleton = dl;
+    }
+    return window.__viDracoSingleton;
+  };
 })();
